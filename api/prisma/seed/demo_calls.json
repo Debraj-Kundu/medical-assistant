@@ -1,0 +1,192 @@
+[
+  {
+    "room_name": "demo-en-booking",
+    "minutes_ago": 95,
+    "duration": 142,
+    "language": "en",
+    "is_urgent": false,
+    "red_flag_reason": null,
+    "summary": "Rahul Verma called to book a General Medicine appointment for himself at the Bengaluru branch for a fever lasting three days. He asked whether he needs to bring old reports.",
+    "unanswered_questions": [],
+    "ai_patient_details": { "full_name": "Rahul Verma", "date_of_birth": "1988-06-14", "gender": "male", "mobile_number": "9845012345", "is_self": true, "relationship": null },
+    "conversation": [
+      { "role": "assistant", "content": "Namaste! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you today?" },
+      { "role": "user", "content": "Hi, I want to book an appointment, I've had a fever for three days." },
+      { "role": "assistant", "content": "I'm sorry to hear that. May I have the patient's full name?" },
+      { "role": "user", "content": "Rahul Verma, it's for me." },
+      { "role": "assistant", "content": "Thank you. What is your date of birth and mobile number?" },
+      { "role": "user", "content": "14th June 1988, and my number is 98450 12345." },
+      { "role": "assistant", "content": "Which state and city would you like to visit?" },
+      { "role": "user", "content": "Bengaluru, Karnataka. Day after tomorrow around 11 in the morning works." },
+      { "role": "assistant", "content": "I've noted a General Medicine appointment request. Anything else?" },
+      { "role": "user", "content": "Should I bring my old reports?" },
+      { "role": "assistant", "content": "Yes, please bring old prescriptions, reports and a photo ID. Your request has been noted. The Veda Medical Hospital team will contact you shortly." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "medical",
+        "category": "book_appointment",
+        "ai_payload": {
+          "category_details": { "symptoms": "Fever", "duration": "3 days", "department_or_doctor": "General Medicine", "preferred_date": "@today+2", "preferred_time": "11:00", "branch_state": "Karnataka", "branch_city": "Bengaluru" },
+          "additional_questions": [{ "question": "Should I bring my old reports?", "answer": "Yes, bring old prescriptions, reports and a photo ID." }]
+        }
+      }
+    ]
+  },
+  {
+    "room_name": "demo-hi-booking",
+    "minutes_ago": 70,
+    "duration": 165,
+    "language": "hi",
+    "is_urgent": false,
+    "red_flag_reason": null,
+    "summary": "Sunita Devi called in Hindi to book a Dermatology appointment for her daughter Priya Devi at the Lucknow branch for an itchy skin rash lasting two weeks.",
+    "unanswered_questions": [],
+    "ai_patient_details": { "full_name": "Priya Devi", "date_of_birth": "2012-03-09", "gender": "female", "mobile_number": "9415098765", "is_self": false, "relationship": "Mother" },
+    "conversation": [
+      { "role": "assistant", "content": "नमस्ते! मैं वेदा हूँ, वेदा मेडिकल हॉस्पिटल की वर्चुअल असिस्टेंट। मैं आपकी क्या मदद कर सकती हूँ?", "content_en": "Hello! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you?" },
+      { "role": "user", "content": "मुझे अपनी बेटी के लिए स्किन डॉक्टर का अपॉइंटमेंट चाहिए।", "content_en": "I need a skin doctor appointment for my daughter." },
+      { "role": "assistant", "content": "ज़रूर। मरीज़ का पूरा नाम और जन्मतिथि बताइए।", "content_en": "Sure. Please tell me the patient's full name and date of birth." },
+      { "role": "user", "content": "प्रिया देवी, नौ मार्च दो हज़ार बारह।", "content_en": "Priya Devi, ninth March two thousand twelve." },
+      { "role": "assistant", "content": "क्या समस्या है और कब से है?", "content_en": "What is the problem and since when?" },
+      { "role": "user", "content": "दो हफ़्ते से खुजली वाले दाने हैं। मोबाइल नंबर 94150 98765 है।", "content_en": "She has had an itchy rash for two weeks. The mobile number is 94150 98765." },
+      { "role": "assistant", "content": "आप किस राज्य और शहर में आना चाहेंगी?", "content_en": "Which state and city would you like to visit?" },
+      { "role": "user", "content": "लखनऊ, उत्तर प्रदेश। अगले हफ़्ते शाम पाँच बजे।", "content_en": "Lucknow, Uttar Pradesh. Next week at five in the evening." },
+      { "role": "assistant", "content": "आपका अनुरोध दर्ज कर लिया गया है। अस्पताल की टीम आपसे जल्द संपर्क करेगी।", "content_en": "Your request has been noted. The hospital team will contact you soon." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "medical",
+        "category": "book_appointment",
+        "ai_payload": {
+          "category_details": { "symptoms": "Itchy skin rash", "duration": "2 weeks", "department_or_doctor": "Dermatology", "preferred_date": "@today+7", "preferred_time": "17:00", "branch_state": "Uttar Pradesh", "branch_city": "Lucknow" },
+          "additional_questions": []
+        }
+      }
+    ]
+  },
+  {
+    "room_name": "demo-hinglish-two-intents",
+    "minutes_ago": 45,
+    "duration": 188,
+    "language": "mixed",
+    "is_urgent": false,
+    "red_flag_reason": null,
+    "summary": "Amit Patil called in Hinglish to book an Orthopaedics appointment at the Pune branch for knee pain, and asked about OPD timings. He also asked whether the hospital offers physiotherapy at home, which is not in the knowledge base.",
+    "unanswered_questions": ["Do you offer physiotherapy at home?"],
+    "ai_patient_details": { "full_name": "Amit Patil", "date_of_birth": "1975-11-02", "gender": "male", "mobile_number": "9822033445", "is_self": true, "relationship": null },
+    "conversation": [
+      { "role": "assistant", "content": "Namaste! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you today?" },
+      { "role": "user", "content": "Haan hello, mujhe knee pain ke liye ortho doctor se milna hai.", "content_en": "Yes hello, I want to see an ortho doctor for knee pain." },
+      { "role": "assistant", "content": "Zaroor. Aapka poora naam aur date of birth bataiye.", "content_en": "Sure. Please tell me your full name and date of birth." },
+      { "role": "user", "content": "Amit Patil, 2 November 1975. Number 98220 33445.", "content_en": "Amit Patil, 2 November 1975. Number 98220 33445." },
+      { "role": "assistant", "content": "Knee pain kab se hai, aur kaunsi city?", "content_en": "Since when have you had knee pain, and which city?" },
+      { "role": "user", "content": "Ek mahine se. Pune, Maharashtra. Kal shaam 6 baje. Aur OPD timings kya hain?", "content_en": "For a month. Pune, Maharashtra. Tomorrow at 6 pm. And what are the OPD timings?" },
+      { "role": "assistant", "content": "OPD subah 9 se raat 9 baje tak khula rehta hai.", "content_en": "The OPD is open from 9 am to 9 pm." },
+      { "role": "user", "content": "Ghar pe physiotherapy milti hai kya?", "content_en": "Do you offer physiotherapy at home?" },
+      { "role": "assistant", "content": "Maaf kijiye, yeh jaankari mere paas nahi hai. Maine aapka sawal note kar liya hai.", "content_en": "Sorry, I don't have that information. I have noted your question." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "medical",
+        "category": "book_appointment",
+        "ai_payload": {
+          "category_details": { "symptoms": "Knee pain", "duration": "1 month", "department_or_doctor": "Orthopaedics", "preferred_date": "@today+1", "preferred_time": "18:00", "branch_state": "Maharashtra", "branch_city": "Pune" },
+          "additional_questions": [{ "question": "Do you offer physiotherapy at home?", "answer": null }]
+        }
+      },
+      {
+        "enquiry_type": "admin",
+        "category": "hospital_timings",
+        "ai_payload": {
+          "category_details": { "asked_about": "OPD timings", "answer_given": "OPD is open from 9 am to 9 pm." },
+          "additional_questions": []
+        }
+      }
+    ]
+  },
+  {
+    "room_name": "demo-urgent-chest-pain",
+    "minutes_ago": 20,
+    "duration": 48,
+    "language": "en",
+    "is_urgent": true,
+    "red_flag_reason": "Severe chest pain spreading to the left arm with sweating",
+    "summary": "Caller reported severe chest pain spreading to the left arm with sweating for his father. Veda gave the 108 / 112 emergency message and ended the call.",
+    "unanswered_questions": [],
+    "ai_patient_details": { "full_name": "Ramesh Iyer", "date_of_birth": null, "gender": "male", "mobile_number": "9003112233", "is_self": false, "relationship": "Son" },
+    "conversation": [
+      { "role": "assistant", "content": "Namaste! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you today?" },
+      { "role": "user", "content": "My father Ramesh Iyer has very bad chest pain, it's going into his left arm and he's sweating a lot." },
+      { "role": "assistant", "content": "This sounds like an emergency. Please call 108 for an ambulance or 112 right now, or go to the nearest emergency department. I am ending this call so you can get help immediately." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "medical",
+        "category": "book_appointment",
+        "ai_payload": {
+          "category_details": { "symptoms": "Severe chest pain spreading to left arm, sweating", "duration": null, "department_or_doctor": "Cardiology", "preferred_date": null, "preferred_time": null, "branch_state": null, "branch_city": null },
+          "additional_questions": []
+        }
+      }
+    ]
+  },
+  {
+    "room_name": "demo-submitted-test-prices",
+    "minutes_ago": 300,
+    "duration": 96,
+    "language": "en",
+    "is_urgent": false,
+    "red_flag_reason": null,
+    "summary": "Neha Sharma asked for the prices of a thyroid profile and HbA1c. Veda quoted ₹600 and ₹550 from the price list.",
+    "unanswered_questions": [],
+    "ai_patient_details": { "full_name": "Neha Sharma", "date_of_birth": "1992-01-25", "gender": "female", "mobile_number": "9811122233", "is_self": true, "relationship": null },
+    "conversation": [
+      { "role": "assistant", "content": "Namaste! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you today?" },
+      { "role": "user", "content": "What's the price of a thyroid test and HbA1c?" },
+      { "role": "assistant", "content": "A thyroid profile costs ₹600 and HbA1c costs ₹550, the same at every branch. May I have your name and mobile number?" },
+      { "role": "user", "content": "Neha Sharma, 98111 22233, born 25 January 1992." },
+      { "role": "assistant", "content": "Thank you, Neha. Your request has been noted. The Veda Medical Hospital team will contact you shortly." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "admin",
+        "category": "test_prices",
+        "submitted": true,
+        "ai_payload": {
+          "category_details": { "tests_asked": ["Thyroid profile", "HbA1c"], "answer_given": "Thyroid profile ₹600, HbA1c ₹550." },
+          "additional_questions": []
+        }
+      }
+    ]
+  },
+  {
+    "room_name": "demo-jobs",
+    "minutes_ago": 150,
+    "duration": 110,
+    "language": "en",
+    "is_urgent": false,
+    "red_flag_reason": null,
+    "summary": "Anjali Thomas asked about staff nurse vacancies. Veda explained the role needs B.Sc Nursing or GNM and that she can walk in to the HR desk 9 am – 5 pm, Monday to Saturday. She asked about salary, which is not in the knowledge base.",
+    "unanswered_questions": ["What is the salary for a staff nurse?"],
+    "ai_patient_details": { "full_name": "Anjali Thomas", "date_of_birth": "1998-08-19", "gender": "female", "mobile_number": "9447055667", "is_self": true, "relationship": null },
+    "conversation": [
+      { "role": "assistant", "content": "Namaste! I am Veda, the virtual assistant of Veda Medical Hospital. How can I help you today?" },
+      { "role": "user", "content": "Are you hiring staff nurses? I have two years of experience." },
+      { "role": "assistant", "content": "Yes, we have staff nurse openings. You need B.Sc Nursing or GNM. You can walk in to the HR desk between 9 am and 5 pm, Monday to Saturday." },
+      { "role": "user", "content": "What's the salary?" },
+      { "role": "assistant", "content": "I'm sorry, I don't have that information. I have noted your question and the hospital team will get back to you. May I have your name and number?" },
+      { "role": "user", "content": "Anjali Thomas, 94470 55667, born 19 August 1998." }
+    ],
+    "enquiries": [
+      {
+        "enquiry_type": "admin",
+        "category": "jobs",
+        "ai_payload": {
+          "category_details": { "role_interested": "Staff nurse", "experience": "2 years", "answer_given": "Needs B.Sc Nursing or GNM; walk in to the HR desk 9 am – 5 pm, Monday to Saturday." },
+          "additional_questions": [{ "question": "What is the salary for a staff nurse?", "answer": null }]
+        }
+      }
+    ]
+  }
+]

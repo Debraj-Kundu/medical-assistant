@@ -1,0 +1,123 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { validateEdit } from '../../common/validation';
+import { PrismaService } from '../../prisma/prisma.service';
+import { ConfigurationService } from '../configuration/configuration.service';
+import { ListQueryDto } from './dto';
+import { buildSubmission, EnquiryPayload } from './submission';
+
+type Json = Record<string, any>;
+const json = (v: unknown) => v as Prisma.InputJsonValue;
+type InboxRow = {
+  call_id: string; enquiry_id: string | null; enquiry_ref: string | null; patient_name: string | null; mobile_number: string | null;
+  category: string | null; enquiry_type: string | null; branch_state: string | null; branch_city: string | null;
+  is_urgent: boolean; language: string | null; status: string; created_at: Date;
+};
+
+@Injectable()
+export class EnquiriesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigurationService,
+  ) {}
+
+  // ponytail: builds the inbox in memory from the latest 500 calls; move filters into SQL past that.
+  async list(q: ListQueryDto) {
+    const calls = await this.prisma.call.findMany({
+      orderBy: [{ is_urgent: 'desc' }, { created_at: 'desc' }],
+      take: 500,
+      include: { enquiries: { orderBy: [{ created_at: 'asc' }, { enquiry_ref: 'asc' }] } },
+    });
+    const rows = calls.flatMap((c): InboxRow[] => {
+      const patient = (c.patient_details ?? c.ai_patient_details ?? {}) as Json;
+      const base = {
+        call_id: c.id,
+        patient_name: patient.full_name ?? null,
+        mobile_number: patient.mobile_number ?? null,
+        is_urgent: c.is_urgent,
+        language: c.language,
+        created_at: c.created_at,
+      };
+      if (c.analysis_status !== 'done' || !c.enquiries.length) {
+        const status = c.analysis_status === 'failed' ? 'failed' : 'analysing';
+        return [{ ...base, enquiry_id: null, enquiry_ref: null, category: null, enquiry_type: null, branch_state: null, branch_city: null, status }];
+      }
+      return c.enquiries.map((e) => {
+        const details = ((e.final_payload ?? e.ai_payload) as Json).category_details ?? {};
+        const status = e.status === 'submitted' ? 'submitted' : e.is_edited || c.patient_details ? 'edited' : 'ready';
+        return {
+          ...base,
+          enquiry_id: e.id,
+          enquiry_ref: e.enquiry_ref,
+          category: e.category,
+          enquiry_type: e.enquiry_type,
+          branch_state: details.branch_state ?? null,
+          branch_city: details.branch_city ?? null,
+          status,
+        };
+      });
+    });
+    const search = q.search?.trim().toLowerCase();
+    return rows.filter(
+      (r) =>
+        (!q.status || r.status === q.status) &&
+        (!q.category || r.category === q.category) &&
+        (q.urgent === undefined || r.is_urgent === (q.urgent === 'true')) &&
+        (!search || `${r.patient_name ?? ''} ${r.mobile_number ?? ''}`.toLowerCase().includes(search)),
+    );
+  }
+
+  private async load(id: string) {
+    const enquiry = await this.prisma.enquiry.findUnique({ where: { id }, include: { call: true } });
+    if (!enquiry) throw new NotFoundException('enquiry not found');
+    return enquiry;
+  }
+
+  async edit(id: string, body: unknown) {
+    const enquiry = await this.load(id);
+    if (enquiry.status === 'submitted') throw new ConflictException('a submitted enquiry can no longer be edited');
+    const { value, errors } = await validateEdit(enquiry.category, body);
+    if (errors) throw new BadRequestException({ message: 'Validation failed', errors });
+
+    const { patient_details, ...rest } = value!;
+    const current = (enquiry.final_payload ?? enquiry.ai_payload) as EnquiryPayload;
+    await this.prisma.$transaction([
+      ...(patient_details
+        ? [this.prisma.call.update({ where: { id: enquiry.call_id }, data: { patient_details: json(patient_details) } })]
+        : []),
+      this.prisma.enquiry.update({
+        where: { id },
+        data: { final_payload: json({ ...current, ...rest }), is_edited: true },
+      }),
+    ]);
+    return { ok: true };
+  }
+
+  async submit(id: string) {
+    const enquiry = await this.load(id);
+    if (enquiry.status === 'submitted') throw new ConflictException('already submitted');
+    const call = enquiry.call;
+    const patient = (call.patient_details ?? call.ai_patient_details ?? {}) as Json;
+    const payload = (enquiry.final_payload ?? enquiry.ai_payload) as EnquiryPayload;
+
+    const { value, errors } = await validateEdit(enquiry.category, { patient_details: patient, ...payload });
+    if (errors) throw new BadRequestException({ message: 'Fix these fields before submitting', errors });
+
+    const { patient_details, ...cleanPayload } = value!;
+    const { hospital_name } = await this.config.all();
+    const submission = buildSubmission({
+      enquiry,
+      call,
+      patient: patient_details as Json,
+      payload: cleanPayload,
+      patientEdited: call.patient_details !== null,
+      hospitalName: hospital_name,
+    });
+    const { count } = await this.prisma.enquiry.updateMany({
+      where: { id, status: { not: 'submitted' } },
+      data: { status: 'submitted', submitted_at: new Date(), submission_payload: json(submission) },
+    });
+    if (!count) throw new ConflictException('already submitted');
+    return submission;
+  }
+}

@@ -1,0 +1,71 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model call {
+  id                   String         @id @default(uuid())
+  room_name            String         @unique
+  started_at           DateTime?
+  ended_at             DateTime?
+  duration             Int?
+  language             String?
+  recording_url        String?
+  ai_patient_details   Json?
+  patient_details      Json?
+  summary              String?
+  is_urgent            Boolean        @default(false)
+  red_flag_reason      String?
+  unanswered_questions Json?
+  analysis_status      String         @default("pending")
+  attempts             Int            @default(0)
+  locked_at            DateTime?
+  analysis_error       String?
+  created_at           DateTime       @default(now())
+  conversation         conversation[]
+  enquiries            enquiry[]
+
+  @@index([analysis_status, created_at])
+}
+
+model conversation {
+  id         Int     @id @default(autoincrement())
+  call_id    String
+  seq        Int
+  role       String
+  content    String
+  content_en String?
+  start_ms   Int?
+  call       call    @relation(fields: [call_id], references: [id], onDelete: Cascade)
+
+  @@unique([call_id, seq])
+}
+
+model enquiry {
+  id                 String    @id @default(uuid())
+  enquiry_ref        String    @unique @default(dbgenerated("('ENQ-'::text || lpad((nextval('enquiry_ref_seq'::regclass))::text, 6, '0'::text))"))
+  call_id            String
+  enquiry_type       String
+  category           String
+  ai_payload         Json
+  final_payload      Json?
+  is_edited          Boolean   @default(false)
+  status             String    @default("new")
+  submission_payload Json?
+  submitted_at       DateTime?
+  created_at         DateTime  @default(now())
+  call               call      @relation(fields: [call_id], references: [id], onDelete: Cascade)
+
+  @@index([call_id])
+}
+
+model configuration {
+  key   String @id
+  value String
+}

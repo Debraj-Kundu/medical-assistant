@@ -1,0 +1,90 @@
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+export type FieldErrors = Record<string, string>;
+
+export class ApiError extends Error {
+  constructor(public status: number, public body: { message?: string | string[]; errors?: FieldErrors } | null) {
+    super(Array.isArray(body?.message) ? body!.message.join(', ') : body?.message || `Request failed (${status})`);
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers: { 'content-type': 'application/json' }, cache: 'no-store' });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, body);
+  return body as T;
+}
+
+export type Row = {
+  call_id: string;
+  enquiry_id: string | null;
+  enquiry_ref: string | null;
+  patient_name: string | null;
+  mobile_number: string | null;
+  category: string | null;
+  enquiry_type: string | null;
+  branch_state: string | null;
+  branch_city: string | null;
+  is_urgent: boolean;
+  language: string | null;
+  status: 'analysing' | 'failed' | 'ready' | 'edited' | 'submitted';
+  created_at: string;
+};
+
+export type Patient = {
+  full_name?: string | null;
+  date_of_birth?: string | null;
+  gender?: string | null;
+  mobile_number?: string | null;
+  is_self?: boolean | null;
+  relationship?: string | null;
+};
+
+export type Payload = {
+  category_details?: Record<string, unknown>;
+  additional_questions?: { question?: string | null; answer?: string | null }[];
+  unanswered_questions?: string[];
+  summary?: string | null;
+};
+
+export type Enquiry = {
+  id: string;
+  enquiry_ref: string;
+  enquiry_type: string;
+  category: string;
+  ai_payload: Payload;
+  final_payload: Payload | null;
+  is_edited: boolean;
+  status: 'new' | 'submitted';
+  submission_payload: { submission_payload: Record<string, any> } | null;
+  submitted_at: string | null;
+};
+
+export type Call = {
+  id: string;
+  room_name: string;
+  duration: number | null;
+  language: string | null;
+  recording_url: string | null;
+  ai_patient_details: Patient | null;
+  patient_details: Patient | null;
+  summary: string | null;
+  is_urgent: boolean;
+  red_flag_reason: string | null;
+  analysis_status: 'pending' | 'processing' | 'done' | 'failed';
+  attempts: number;
+  analysis_error: string | null;
+  created_at: string;
+  conversation: { seq: number; role: string; content: string; content_en: string | null; start_ms: number | null }[];
+  enquiries: Enquiry[];
+};
+
+export function timeAgo(iso: string) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+export const label = (s: string | null | undefined) => (s ? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '—');

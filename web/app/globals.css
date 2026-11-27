@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0a0f0d;
+  --color-surface: #111816;
+  --color-surface-2: #17201d;
+  --color-line: #22302b;
+  --color-primary: #10b981;
+  --color-lime: #a3e635;
+  --color-ink: #e8efea;
+  --color-muted: #8a9a93;
+  --color-danger: #f87171;
+}
+
+html { color-scheme: dark; }
+body { background: var(--color-bg); color: var(--color-ink); }
+input, select, textarea {
+  background: var(--color-bg);
+  border: 1px solid var(--color-line);
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  width: 100%;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-primary); outline-offset: -1px; }
+input:user-invalid, textarea:user-invalid { border-color: var(--color-danger); }
