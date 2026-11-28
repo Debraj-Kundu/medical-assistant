@@ -1,18 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, Call, label, Row, timeAgo } from '@/lib/api';
+import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
 
 export type Mode = 'staff' | 'hospital';
 
 const STATUS_STYLE: Record<Row['status'], string> = {
-  analysing: 'text-muted border-line',
-  failed: 'text-danger border-danger/50',
+  analysing: 'text-muted-foreground border-border',
+  failed: 'text-destructive border-destructive/50',
   ready: 'text-primary border-primary/50',
-  edited: 'text-lime border-lime/50',
-  submitted: 'text-ink border-ink/30',
+  edited: 'text-sky-600 border-sky-600/50',
+  submitted: 'text-foreground border-foreground/30',
 };
 
 export function StatusChip({ status }: { status: Row['status'] }) {
@@ -20,27 +20,37 @@ export function StatusChip({ status }: { status: Row['status'] }) {
 }
 
 export function UrgentBadge() {
-  return <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-bg">URGENT</span>;
+  return <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-primary-foreground">URGENT</span>;
 }
 
 const rowKey = (r: Pick<Row, 'call_id' | 'enquiry_id'>) => r.enquiry_id ?? r.call_id;
 
+const SECTIONS: { key: Section; label: string; hint: string }[] = [
+  { key: 'inbox', label: 'Inbox', hint: 'Complete, ready to submit' },
+  { key: 'submitted', label: 'Submitted', hint: 'Sent to the hospital' },
+  { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda' },
+  { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls' },
+];
+
 export default function Inbox({ mode }: { mode: Mode }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState({ status: mode === 'hospital' ? 'submitted' : '', category: '', urgent: '', search: '' });
+  // The hospital only ever asks the api for submitted enquiries; Inbox and Disconnected never reach it.
+  const [section, setSection] = useState<Section>(mode === 'hospital' ? 'submitted' : 'inbox');
+  const [filters, setFilters] = useState({ category: '', urgent: '', search: '' });
   const [selected, setSelected] = useState<{ callId: string; enquiryId: string | null } | null>(null);
   const [call, setCall] = useState<Call | null>(null);
 
   const loadRows = useCallback(async () => {
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+    if (mode === 'hospital') qs.set('section', 'submitted');
     try {
       setRows(await api<Row[]>(`/v1/enquiries?${qs}`));
       setError(null);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
     }
-  }, [filters]);
+  }, [filters, mode]);
 
   const loadCall = useCallback(async () => {
     if (selected) setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
@@ -68,6 +78,21 @@ export default function Inbox({ mode }: { mode: Mode }) {
     return () => clearInterval(t);
   }, [call]);
 
+  const visible = rows.filter((r) => r.section === section);
+  const count = (s: Section) => rows.filter((r) => r.section === s).length;
+
+  // Open the top enquiry of the section when nothing is selected (page open, section switch).
+  useEffect(() => {
+    if (!selected && visible[0]) setSelected({ callId: visible[0].call_id, enquiryId: visible[0].enquiry_id });
+  }, [selected, visible]);
+
+  const switchSection = (s: Section) => {
+    setSection(s);
+    setSelected(null);
+    setCall(null);
+  };
+  const selectedRow = rows.find((r) => selected && rowKey(r) === (selected.enquiryId ?? selected.callId));
+
   const refresh = async () => {
     await Promise.all([loadRows(), loadCall()]);
   };
@@ -77,17 +102,23 @@ export default function Inbox({ mode }: { mode: Mode }) {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-[400px] shrink-0 flex-col border-r border-line bg-surface">
-        <div className="space-y-2 border-b border-line p-3">
-          <h1 className="text-sm font-semibold text-muted">{mode === 'hospital' ? 'Submitted enquiries' : 'Enquiries'}</h1>
+      {mode === 'staff' && (
+        <nav className="w-52 shrink-0 space-y-1 border-r border-border bg-card p-3" aria-label="Enquiry sections">
+          <h1 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Enquiries</h1>
+          {SECTIONS.map((s) => (
+            <button key={s.key} onClick={() => switchSection(s.key)} title={s.hint}
+              className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${section === s.key ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground hover:bg-muted'}`}>
+              {s.label}
+              <span className={`rounded-full px-2 text-xs ${section === s.key ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{count(s.key)}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      <aside className="flex w-[380px] shrink-0 flex-col border-r border-border bg-card">
+        <div className="space-y-2 border-b border-border p-3">
+          <h2 className="text-sm font-semibold text-muted-foreground">{mode === 'hospital' ? 'Submitted enquiries' : SECTIONS.find((s) => s.key === section)!.hint}</h2>
           <input placeholder="Search name or mobile" value={filters.search} onChange={set('search')} maxLength={100} />
-          <div className="grid grid-cols-3 gap-2 text-sm">
-            {mode === 'staff' && (
-              <select value={filters.status} onChange={set('status')} aria-label="Status">
-                <option value="">Any status</option>
-                {['analysing', 'ready', 'edited', 'submitted', 'failed'].map((s) => <option key={s} value={s}>{label(s)}</option>)}
-              </select>
-            )}
+          <div className="grid grid-cols-2 gap-2 text-sm">
             <select value={filters.category} onChange={set('category')} aria-label="Category">
               <option value="">Any category</option>
               {CATEGORIES.map((c) => <option key={c} value={c}>{label(c)}</option>)}
@@ -99,23 +130,23 @@ export default function Inbox({ mode }: { mode: Mode }) {
             </select>
           </div>
         </div>
-        {error && <p className="p-3 text-sm text-danger">{error}</p>}
+        {error && <p className="p-3 text-sm text-destructive">{error}</p>}
         <ul className="min-h-0 flex-1 overflow-y-auto">
-          {rows.map((r) => {
+          {visible.map((r) => {
             const active = selected && (selected.enquiryId ?? selected.callId) === rowKey(r);
             return (
               <li key={rowKey(r)}>
                 <button
                   onClick={() => setSelected({ callId: r.call_id, enquiryId: r.enquiry_id })}
-                  className={`w-full border-b border-line px-4 py-3 text-left hover:bg-surface-2 ${active ? 'bg-surface-2 shadow-[inset_3px_0_0_var(--color-primary)]' : ''}`}
+                  className={`w-full border-b border-border px-4 py-3 text-left hover:bg-muted ${active ? 'bg-muted shadow-[inset_3px_0_0_var(--color-primary)]' : ''}`}
                 >
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{r.patient_name ?? (r.status === 'analysing' ? 'New call' : 'Unknown caller')}</span>
                     {r.is_urgent && <UrgentBadge />}
-                    <span className="ml-auto shrink-0 text-xs text-muted">{timeAgo(r.created_at)}</span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{timeAgo(r.created_at)}</span>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-                    {r.category && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">{label(r.category)}</span>}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {r.category && <span className="rounded bg-muted px-1.5 py-0.5 text-foreground">{label(r.category)}</span>}
                     <StatusChip status={r.status} />
                     {r.language && <span className="uppercase">{r.language}</span>}
                     {r.branch_city && <span>{r.branch_city}</span>}
@@ -125,7 +156,7 @@ export default function Inbox({ mode }: { mode: Mode }) {
               </li>
             );
           })}
-          {!rows.length && !error && <li className="p-4 text-sm text-muted">Nothing here yet.</li>}
+          {!visible.length && !error && <li className="p-4 text-sm text-muted-foreground">Nothing here yet.</li>}
         </ul>
       </aside>
       <section className="min-w-0 flex-1 overflow-y-auto">
@@ -137,9 +168,10 @@ export default function Inbox({ mode }: { mode: Mode }) {
             mode={mode}
             onSelect={(enquiryId) => setSelected({ callId: call.id, enquiryId })}
             onChanged={refresh}
+            missing={selectedRow?.missing}
           />
         ) : (
-          <p className="p-8 text-muted">Select an enquiry to see its details.</p>
+          <p className="p-8 text-muted-foreground">Select an enquiry to see its details.</p>
         )}
       </section>
     </div>

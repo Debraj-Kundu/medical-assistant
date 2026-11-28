@@ -53,3 +53,15 @@ test('every demo seed enquiry passes the rules', async () => {
     }
   }
 });
+
+test('completeness: incomplete or invalid enquiries are Disconnected, complete ones Inbox', async () => {
+  const { completenessErrors } = await import('./validation');
+  const patient = { full_name: 'Neha Sharma', mobile_number: '9811122233' };
+  assert.deepEqual(await completenessErrors('test_prices', patient, { category_details: { tests_asked: ['HbA1c'], answer_given: null } }), {});
+  const missing = await completenessErrors('book_appointment', patient, { category_details: { symptoms: 'Chest pain' } });
+  for (const k of ['patient_details.date_of_birth', 'category_details.preferred_date', 'category_details.branch_state']) assert.ok(missing[k], k);
+  assert.ok((await completenessErrors('jobs', { ...patient, mobile_number: '98111' }, { category_details: { role_interested: 'Nurse' } }))['patient_details.mobile_number']);
+  // Transferred: missing details don't count, bad values still do.
+  assert.deepEqual(await completenessErrors('general_enquiry', {}, { category_details: {} }, true), {});
+  assert.ok((await completenessErrors('jobs', { mobile_number: '98111' }, { category_details: {} }, true))['patient_details.mobile_number']);
+});

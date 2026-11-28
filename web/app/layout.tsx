@@ -8,15 +8,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className="flex h-screen flex-col">
-        <header className="flex items-center gap-6 border-b border-line bg-surface px-5 py-3">
-          <Link href="/" className="font-semibold text-ink">
+        <header className="flex items-center gap-6 border-b border-border bg-card px-5 py-3">
+          <Link href="/" className="font-semibold text-foreground">
             <span className="text-primary">●</span> Veda Medical Hospital
           </Link>
-          <nav className="flex gap-4 text-sm text-muted">
-            <Link href="/" className="hover:text-ink">Enquiries</Link>
-            <Link href="/hospital" className="hover:text-ink">Hospital dashboard</Link>
+          <nav className="flex gap-4 text-sm text-muted-foreground">
+            <Link href="/" className="hover:text-foreground">Enquiries</Link>
+            <Link href="/hospital" className="hover:text-foreground">Hospital dashboard</Link>
           </nav>
-          <Link href="/configuration" className="ml-auto rounded-md border border-line px-3 py-1.5 text-sm hover:border-primary">
+          <Link href="/configuration" className="ml-auto rounded-md border border-border px-3 py-1.5 text-sm hover:border-primary">
             Configuration
           </Link>
         </header>

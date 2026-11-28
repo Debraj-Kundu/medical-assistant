@@ -19,9 +19,9 @@ const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 function Field({ name, error, children }: { name: string; error?: string; children: React.ReactNode }) {
   return (
     <label className="block text-sm">
-      <span className="text-xs text-muted">{label(name)}</span>
+      <span className="text-xs text-muted-foreground">{label(name)}</span>
       <div className="mt-1">{children}</div>
-      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
+      {error && <span className="mt-1 block text-xs text-destructive">{error}</span>}
     </label>
   );
 }
@@ -79,8 +79,8 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
 
   return (
     <form onSubmit={save} className="mt-6 space-y-6">
-      <fieldset className="grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2">
-        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Patient details (shared by every enquiry from this call)</legend>
+      <fieldset className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
+        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Patient details (shared by every enquiry from this call)</legend>
         <Field name="full_name" error={err('patient_details.full_name')}>
           <input value={p.full_name} onChange={(e) => setP({ ...p, full_name: e.target.value })} minLength={2} maxLength={100} />
         </Field>
@@ -110,15 +110,15 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
         )}
       </fieldset>
 
-      <fieldset className="grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2">
-        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">{label(category)}</legend>
+      <fieldset className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
+        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label(category)}</legend>
         {fields.map((k) => (
           <Field key={k} name={k} error={err(`category_details.${k}`)}>{input(k)}</Field>
         ))}
       </fieldset>
 
-      <fieldset className="space-y-3 rounded-lg border border-line bg-surface p-4">
-        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Questions & answers</legend>
+      <fieldset className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Questions & answers</legend>
         {qa.map((q, i) => (
           <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
             <Field name="question" error={err(`additional_questions.${i}.question`)}>
@@ -127,10 +127,10 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
             <Field name="answer" error={err(`additional_questions.${i}.answer`)}>
               <textarea rows={2} maxLength={1000} value={q.answer} onChange={(e) => setQa(qa.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))} />
             </Field>
-            <button type="button" onClick={() => setQa(qa.filter((_, j) => j !== i))} className="mt-6 text-sm text-muted hover:text-danger" aria-label="Remove question">✕</button>
+            <button type="button" onClick={() => setQa(qa.filter((_, j) => j !== i))} className="mt-6 text-sm text-muted-foreground hover:text-destructive" aria-label="Remove question">✕</button>
           </div>
         ))}
-        {err('additional_questions') && <p className="text-xs text-danger">{err('additional_questions')}</p>}
+        {err('additional_questions') && <p className="text-xs text-destructive">{err('additional_questions')}</p>}
         {qa.length < 30 && (
           <button type="button" onClick={() => setQa([...qa, { question: '', answer: '' }])} className="text-sm text-primary">+ Add question</button>
         )}
@@ -144,8 +144,8 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
       </Field>
 
       <div className="flex gap-2">
-        <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-bg hover:bg-lime disabled:opacity-50">Save changes</button>
-        <button type="button" onClick={onCancel} className="rounded-md border border-line px-4 py-2 text-sm">Cancel</button>
+        <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Save changes</button>
+        <button type="button" onClick={onCancel} className="rounded-md border border-border px-4 py-2 text-sm">Cancel</button>
       </div>
     </form>
   );

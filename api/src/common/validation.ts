@@ -259,3 +259,35 @@ export async function validateEdit(category: string, body: unknown): Promise<{ v
   if (value.patient_details?.is_self === true) value.patient_details.relationship = null;
   return { value };
 }
+
+const APPOINTMENT = ['book_appointment', 'reschedule_appointment', 'cancel_appointment'];
+export const REQUIRED_DETAILS: Record<Category, string[]> = {
+  book_appointment: ['symptoms', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
+  reschedule_appointment: ['existing_date', 'new_preferred_date', 'branch_state', 'branch_city'],
+  cancel_appointment: ['existing_date', 'branch_state', 'branch_city'],
+  test_prices: ['tests_asked'],
+  hospital_timings: ['asked_about'],
+  jobs: ['role_interested'],
+  general_enquiry: ['question'],
+};
+
+const empty = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
+
+// Rule errors plus missing required details. Empty = the enquiry is complete and can be submitted (Inbox);
+// anything else keeps it in Disconnected. A transferred call was handed to a human, so the bot's job is done:
+// only rule errors count, not missing details.
+export async function completenessErrors(
+  category: string,
+  patient: Record<string, unknown> | null,
+  payload: { category_details?: Record<string, unknown> } & Record<string, unknown>,
+  transferred = false,
+): Promise<FieldErrors> {
+  const errors: FieldErrors = { ...(await validateEdit(category, { patient_details: patient ?? {}, ...payload })).errors };
+  if (transferred) return errors;
+  const p = patient ?? {};
+  const d = payload.category_details ?? {};
+  const patientKeys = ['full_name', 'mobile_number', ...(APPOINTMENT.includes(category) ? ['date_of_birth'] : [])];
+  for (const k of patientKeys) if (empty(p[k])) errors[`patient_details.${k}`] ??= 'required to submit';
+  for (const k of REQUIRED_DETAILS[category as Category] ?? []) if (empty(d[k])) errors[`category_details.${k}`] ??= 'required to submit';
+  return errors;
+}

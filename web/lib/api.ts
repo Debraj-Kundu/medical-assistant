@@ -28,8 +28,12 @@ export type Row = {
   is_urgent: boolean;
   language: string | null;
   status: 'analysing' | 'failed' | 'ready' | 'edited' | 'submitted';
+  section: Section;
+  missing: string[];
   created_at: string;
 };
+
+export type Section = 'inbox' | 'submitted' | 'transferred' | 'disconnected';
 
 export type Patient = {
   full_name?: string | null;
@@ -71,6 +75,8 @@ export type Call = {
   summary: string | null;
   is_urgent: boolean;
   red_flag_reason: string | null;
+  is_transferred: boolean;
+  transfer_reason: string | null;
   analysis_status: 'pending' | 'processing' | 'done' | 'failed';
   attempts: number;
   analysis_error: string | null;

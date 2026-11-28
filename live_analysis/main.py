@@ -145,6 +145,8 @@ async def entrypoint(ctx: JobContext) -> None:
             "recording_url": recording_url,
             "is_urgent": state.is_urgent,
             "red_flag_reason": state.red_flag_reason,
+            "is_transferred": state.is_transferred,
+            "transfer_reason": state.transfer_reason,
             "transcript": lines,
         })
         try:

@@ -12,7 +12,7 @@ export class ConfigurationService {
 
   async all(): Promise<Record<string, string>> {
     const rows = await this.prisma.configuration.findMany();
-    return { ...DEFAULT_MESSAGES, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+    return { ...DEFAULT_MESSAGES, ...Object.fromEntries(rows.filter((r) => r.key in DEFAULT_MESSAGES).map((r) => [r.key, r.value])) };
   }
 
   async update(body: unknown) {

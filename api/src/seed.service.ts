@@ -14,6 +14,8 @@ type SeedCall = {
   language: string;
   is_urgent: boolean;
   red_flag_reason: string | null;
+  is_transferred?: boolean;
+  transfer_reason?: string | null;
   summary: string;
   unanswered_questions: string[];
   ai_patient_details: Record<string, unknown>;
@@ -59,6 +61,8 @@ export class SeedService implements OnApplicationBootstrap {
           summary: c.summary,
           is_urgent: c.is_urgent,
           red_flag_reason: c.red_flag_reason,
+          is_transferred: c.is_transferred ?? false,
+          transfer_reason: c.transfer_reason ?? null,
           unanswered_questions: c.unanswered_questions,
           analysis_status: 'done',
           created_at,

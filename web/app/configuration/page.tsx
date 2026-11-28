@@ -33,27 +33,27 @@ export default function Configuration() {
   return (
     <div className="mx-auto max-w-3xl p-6">
       <h1 className="text-xl font-semibold">Configuration</h1>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-muted-foreground">
         What Veda says. <code>{'{bot_name}'}</code> and <code>{'{hospital_name}'}</code> are filled in automatically.
       </p>
-      <nav className="mt-6 flex gap-1 border-b border-line text-sm">
+      <nav className="mt-6 flex gap-1 border-b border-border text-sm">
         {(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-4 py-2 ${tab === t ? 'border-primary' : 'border-transparent text-muted hover:text-ink'}`}>{t}</button>
+            className={`-mb-px border-b-2 px-4 py-2 ${tab === t ? 'border-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{t}</button>
         ))}
       </nav>
-      {notice && <p className={`mt-4 rounded-md border p-3 text-sm ${notice.ok ? 'border-primary/50 text-primary' : 'border-danger/50 text-danger'}`}>{notice.text}</p>}
+      {notice && <p className={`mt-4 rounded-md border p-3 text-sm ${notice.ok ? 'border-primary/50 text-primary' : 'border-destructive/50 text-destructive'}`}>{notice.text}</p>}
       {values && (
         <form onSubmit={save} className="mt-6 space-y-5">
           {TABS[tab].map((k) => (
             <label key={k} className="block text-sm">
-              <span className="text-xs text-muted">{label(k)}</span>
+              <span className="text-xs text-muted-foreground">{label(k)}</span>
               <textarea className="mt-1" rows={k.endsWith('_name') ? 1 : 3} required maxLength={2000}
                 value={values[k] ?? ''} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
-              {errors[k] && <span className="mt-1 block text-xs text-danger">{errors[k]}</span>}
+              {errors[k] && <span className="mt-1 block text-xs text-destructive">{errors[k]}</span>}
             </label>
           ))}
-          <button className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-bg hover:bg-lime">Save</button>
+          <button className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Save</button>
         </form>
       )}
     </div>

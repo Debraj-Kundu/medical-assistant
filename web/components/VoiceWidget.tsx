@@ -38,14 +38,14 @@ export default function VoiceWidget() {
   return (
     <div className="fixed right-6 bottom-6 z-50 flex flex-col items-end gap-3">
       {open && (
-        <div className="flex h-[480px] w-[360px] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl shadow-black/60">
-          <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="flex h-[480px] w-[360px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl shadow-black/60">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <span className="h-2 w-2 rounded-full bg-primary" />
             <span className="font-semibold">Talk to Veda</span>
-            <span className="ml-auto text-xs text-muted">English · हिन्दी</span>
+            <span className="ml-auto text-xs text-muted-foreground">English · हिन्दी</span>
           </div>
           {disabled ? (
-            <p className="m-4 rounded-md border border-line p-3 text-sm text-muted">
+            <p className="m-4 rounded-md border border-border p-3 text-sm text-muted-foreground">
               Voice disabled: keys not set ({missing!.join(', ')}). Add them to <code>.env</code> and restart.
             </p>
           ) : conn ? (
@@ -56,9 +56,9 @@ export default function VoiceWidget() {
             </LiveKitRoom>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-              <p className="text-sm text-muted">Book an appointment, ask about test prices, timings or jobs. Speak in English, Hindi or Hinglish.</p>
-              <button onClick={start} className="rounded-full bg-primary px-6 py-3 font-semibold text-bg hover:bg-lime">Start call</button>
-              {error && <p className="text-sm text-danger">{error}</p>}
+              <p className="text-sm text-muted-foreground">Book an appointment, ask about test prices, timings or jobs. Speak in English, Hindi or Hinglish.</p>
+              <button onClick={start} className="rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90">Start call</button>
+              {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
           )}
         </div>
@@ -66,7 +66,7 @@ export default function VoiceWidget() {
       <button
         onClick={() => setOpen(!open)}
         aria-label={open ? 'Close voice assistant' : 'Open voice assistant'}
-        className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-primary to-lime text-2xl text-bg shadow-lg shadow-primary/30 transition hover:scale-105"
+        className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-2xl text-primary-foreground shadow-lg shadow-primary/30 transition hover:scale-105"
       >
         {open ? '✕' : '🎙'}
       </button>
@@ -86,26 +86,26 @@ function CallPanel({ onEnd }: { onEnd: () => void }) {
 
   return (
     <>
-      <div className="flex h-24 items-center justify-center gap-3 border-b border-line [--lk-fg:var(--color-primary)] [--lk-va-bg:var(--color-surface-2)]">
+      <div className="flex h-24 items-center justify-center gap-3 border-b border-border [--lk-fg:var(--color-primary)] [--lk-va-bg:var(--color-muted)]">
         <BarVisualizer state={state} trackRef={audioTrack} barCount={7} className="h-14 w-40 [&>span]:rounded-full [&>span]:bg-primary/30 [&>span[data-lk-highlighted=true]]:bg-primary" />
-        <span className="w-20 text-xs text-muted capitalize">{state}</span>
+        <span className="w-20 text-xs text-muted-foreground capitalize">{state}</span>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
         {lines.map((l) => {
           const mine = l.participantInfo.identity === localParticipant.identity;
           return (
-            <p key={l.streamInfo.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ml-auto bg-primary/15 text-ink' : 'bg-surface-2'}`}>
+            <p key={l.streamInfo.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ml-auto bg-primary/15 text-foreground' : 'bg-muted'}`}>
               {l.text}
             </p>
           );
         })}
         <div ref={end} />
       </div>
-      <div className="flex gap-2 border-t border-line p-3">
-        <button onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)} className="flex-1 rounded-md border border-line py-2 text-sm hover:border-primary">
+      <div className="flex gap-2 border-t border-border p-3">
+        <button onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)} className="flex-1 rounded-md border border-border py-2 text-sm hover:border-primary">
           {isMicrophoneEnabled ? 'Mute' : 'Unmute'}
         </button>
-        <button onClick={onEnd} className="flex-1 rounded-md bg-danger py-2 text-sm font-semibold text-bg">End call</button>
+        <button onClick={onEnd} className="flex-1 rounded-md bg-destructive py-2 text-sm font-semibold text-primary-foreground">End call</button>
       </div>
     </>
   );

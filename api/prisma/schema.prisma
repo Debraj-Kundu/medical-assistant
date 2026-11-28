@@ -22,6 +22,8 @@ model call {
   summary              String?
   is_urgent            Boolean        @default(false)
   red_flag_reason      String?
+  is_transferred       Boolean        @default(false)
+  transfer_reason      String?
   unanswered_questions Json?
   analysis_status      String         @default("pending")
   attempts             Int            @default(0)

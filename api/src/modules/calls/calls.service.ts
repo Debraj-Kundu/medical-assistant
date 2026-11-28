@@ -20,6 +20,8 @@ export class CallsService {
         recording_url: dto.recording_url ?? null,
         is_urgent: dto.is_urgent ?? false,
         red_flag_reason: dto.red_flag_reason ?? null,
+        is_transferred: dto.is_transferred ?? false,
+        transfer_reason: dto.transfer_reason ?? null,
         conversation: { create: dto.transcript.map((t, seq) => ({ seq, role: t.role, content: t.content, start_ms: t.start_ms })) },
       },
       select: { id: true },

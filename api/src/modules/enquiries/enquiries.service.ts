@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { validateEdit } from '../../common/validation';
+import { completenessErrors, validateEdit } from '../../common/validation';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { ListQueryDto } from './dto';
@@ -12,6 +12,7 @@ type InboxRow = {
   call_id: string; enquiry_id: string | null; enquiry_ref: string | null; patient_name: string | null; mobile_number: string | null;
   category: string | null; enquiry_type: string | null; branch_state: string | null; branch_city: string | null;
   is_urgent: boolean; language: string | null; status: string; created_at: Date;
+  section: 'inbox' | 'submitted' | 'transferred' | 'disconnected'; missing: string[];
 };
 
 @Injectable()
@@ -28,7 +29,7 @@ export class EnquiriesService {
       take: 500,
       include: { enquiries: { orderBy: [{ created_at: 'asc' }, { enquiry_ref: 'asc' }] } },
     });
-    const rows = calls.flatMap((c): InboxRow[] => {
+    const perCall = await Promise.all(calls.map(async (c): Promise<InboxRow[]> => {
       const patient = (c.patient_details ?? c.ai_patient_details ?? {}) as Json;
       const base = {
         call_id: c.id,
@@ -39,12 +40,19 @@ export class EnquiriesService {
         created_at: c.created_at,
       };
       if (c.analysis_status !== 'done' || !c.enquiries.length) {
-        const status = c.analysis_status === 'failed' ? 'failed' : 'analysing';
-        return [{ ...base, enquiry_id: null, enquiry_ref: null, category: null, enquiry_type: null, branch_state: null, branch_city: null, status }];
+        // Transferred calls go to Transferred at once. Otherwise: still analysing shows in the Inbox until it settles,
+        // and a failed analysis is incomplete, so Disconnected.
+        const failed = c.analysis_status === 'failed';
+        return [{
+          ...base, enquiry_id: null, enquiry_ref: null, category: null, enquiry_type: null, branch_state: null, branch_city: null,
+          status: failed ? 'failed' : 'analysing', section: c.is_transferred ? 'transferred' : failed ? 'disconnected' : 'inbox', missing: [],
+        }];
       }
-      return c.enquiries.map((e) => {
-        const details = ((e.final_payload ?? e.ai_payload) as Json).category_details ?? {};
+      return Promise.all(c.enquiries.map(async (e): Promise<InboxRow> => {
+        const payload = (e.final_payload ?? e.ai_payload) as Json;
+        const details = payload.category_details ?? {};
         const status = e.status === 'submitted' ? 'submitted' : e.is_edited || c.patient_details ? 'edited' : 'ready';
+        const missing = e.status === 'submitted' ? [] : Object.keys(await completenessErrors(e.category, patient, payload, c.is_transferred));
         return {
           ...base,
           enquiry_id: e.id,
@@ -54,13 +62,17 @@ export class EnquiriesService {
           branch_state: details.branch_state ?? null,
           branch_city: details.branch_city ?? null,
           status,
+          section: e.status === 'submitted' ? 'submitted' : c.is_transferred ? 'transferred' : missing.length ? 'disconnected' : 'inbox',
+          missing,
         };
-      });
-    });
+      }));
+    }));
+    const rows = perCall.flat();
     const search = q.search?.trim().toLowerCase();
     return rows.filter(
       (r) =>
         (!q.status || r.status === q.status) &&
+        (!q.section || r.section === q.section) &&
         (!q.category || r.category === q.category) &&
         (q.urgent === undefined || r.is_urgent === (q.urgent === 'true')) &&
         (!search || `${r.patient_name ?? ''} ${r.mobile_number ?? ''}`.toLowerCase().includes(search)),
@@ -100,8 +112,9 @@ export class EnquiriesService {
     const patient = (call.patient_details ?? call.ai_patient_details ?? {}) as Json;
     const payload = (enquiry.final_payload ?? enquiry.ai_payload) as EnquiryPayload;
 
-    const { value, errors } = await validateEdit(enquiry.category, { patient_details: patient, ...payload });
-    if (errors) throw new BadRequestException({ message: 'Fix these fields before submitting', errors });
+    const missing = await completenessErrors(enquiry.category, patient, payload, call.is_transferred);
+    if (Object.keys(missing).length) throw new BadRequestException({ message: 'Complete these fields before submitting', errors: missing });
+    const { value } = await validateEdit(enquiry.category, { patient_details: patient, ...payload });
 
     const { patient_details, ...cleanPayload } = value!;
     const { hospital_name } = await this.config.all();

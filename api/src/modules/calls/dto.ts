@@ -31,6 +31,12 @@ export class CallEndDto {
   @IsOptional() @IsString() @MaxLength(1000)
   red_flag_reason?: string | null;
 
+  @IsOptional() @IsBoolean()
+  is_transferred?: boolean;
+
+  @IsOptional() @IsString() @MaxLength(1000)
+  transfer_reason?: string | null;
+
   @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => TranscriptLineDto)
   transcript: TranscriptLineDto[];
 }

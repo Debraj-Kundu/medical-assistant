@@ -5,6 +5,9 @@ from livekit.agents import Agent, RunContext, function_tool
 
 import prompts
 
+TRANSFERRING = "Transferring you now."
+CONNECTED = "You have connected to Veda Medical Center."
+
 
 @dataclass
 class CallState:
@@ -12,6 +15,8 @@ class CallState:
     knowledge_base: str
     is_urgent: bool = False
     red_flag_reason: str | None = None
+    is_transferred: bool = False
+    transfer_reason: str | None = None
     agents_visited: list[str] = field(default_factory=list)
 
 
@@ -56,6 +61,20 @@ class VedaAgent(Agent):
         self.state.red_flag_reason = reason[:1000]
         _hang_up_after_reply(ctx)
         return f'Say exactly this message, in the caller\'s language, and nothing else: "{self.state.messages["emergency_message"]}"'
+
+    @function_tool
+    async def transfer_to_reception(self, ctx: RunContext[CallState], reason: str) -> None:
+        """Hand the caller to a human at reception. Say nothing yourself: the transfer lines play and the call ends.
+
+        Args:
+            reason: Why, in a few English words, e.g. "asked for a person about an insurance claim".
+        """
+        self.state.is_transferred = True
+        self.state.transfer_reason = reason[:1000]
+        # ponytail: fixed lines and no live handoff yet; the receptionist leg comes with phone/SIP.
+        ctx.session.say(TRANSFERRING, allow_interruptions=False)
+        ctx.session.say(CONNECTED, allow_interruptions=False).add_done_callback(lambda _: ctx.session.shutdown())
+        return None  # no model reply: only the two fixed lines are spoken
 
     @function_tool
     async def end_call(self, ctx: RunContext[CallState]) -> str:

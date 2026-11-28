@@ -5,6 +5,9 @@ export class ListQueryDto {
   @IsOptional() @IsIn(['analysing', 'failed', 'ready', 'edited', 'submitted'])
   status?: string;
 
+  @IsOptional() @IsIn(['inbox', 'submitted', 'transferred', 'disconnected'])
+  section?: string;
+
   @IsOptional() @IsIn(CATEGORIES)
   category?: string;
 
