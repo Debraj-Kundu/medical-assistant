@@ -3,8 +3,7 @@ x-livekit: &livekit
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-  ELEVEN_API_KEY: ${ELEVEN_API_KEY:-}
+  SARVAM_API_KEY: ${SARVAM_API_KEY:-}
 
 services:
   postgres:
@@ -58,8 +57,6 @@ services:
       dockerfile: live_analysis/Dockerfile
     environment:
       <<: *livekit
-      ELEVEN_VOICE_ID: ${ELEVEN_VOICE_ID:-}
-      ELEVEN_BASE_URL: ${ELEVEN_BASE_URL:-}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_S3_ENDPOINT: ${SUPABASE_S3_ENDPOINT:-}
       SUPABASE_S3_REGION: ${SUPABASE_S3_REGION:-}

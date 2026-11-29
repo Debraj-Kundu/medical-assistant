@@ -3,7 +3,7 @@ name = "live-analysis"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "livekit-agents[openai,deepgram,elevenlabs,silero]~=1.9.0",
+    "livekit-agents[openai,sarvam,silero]~=1.9.0",
     "livekit-api>=1.0",
     "httpx>=0.28",
 ]

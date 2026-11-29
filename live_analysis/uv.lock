@@ -428,14 +428,14 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "livekit-agents", extra = ["deepgram", "elevenlabs", "openai", "silero"] },
+    { name = "livekit-agents", extra = ["openai", "sarvam", "silero"] },
     { name = "livekit-api" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
-    { name = "livekit-agents", extras = ["openai", "deepgram", "elevenlabs", "silero"], specifier = "~=1.9.0" },
+    { name = "livekit-agents", extras = ["openai", "sarvam", "silero"], specifier = "~=1.9.0" },
     { name = "livekit-api", specifier = ">=1.0" },
 ]
 
@@ -506,17 +506,14 @@ wheels = [
 codecs = [
     { name = "numpy" },
 ]
-deepgram = [
-    { name = "livekit-plugins-deepgram" },
-]
-elevenlabs = [
-    { name = "livekit-plugins-elevenlabs" },
-]
 images = [
     { name = "pillow" },
 ]
 openai = [
     { name = "livekit-plugins-openai" },
+]
+sarvam = [
+    { name = "livekit-plugins-sarvam" },
 ]
 silero = [
     { name = "livekit-plugins-silero" },
@@ -565,31 +562,6 @@ wheels = [
 ]
 
 [[package]]
-name = "livekit-plugins-deepgram"
-version = "1.9.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "livekit-agents", extra = ["codecs"] },
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/83/90/521228c1e0b3cbd4ac0744d917b15547fefdd504ddee20f80d38c31c7321/livekit_plugins_deepgram-1.9.0.tar.gz", hash = "sha256:4c92ab752ca4094d68e59b93fdc570ca24333e1c3b6b9128c4f435dde623ded4", size = 28869, upload-time = "2026-11-25T18:31:13.771Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/69/04/433984852b89ef6e04c57d7edc3c65f6b381675c25bb6b0349aafdbdba8e/livekit_plugins_deepgram-1.9.0-py3-none-any.whl", hash = "sha256:6337f95f17bc4aca32b01826472ada1876c66eacc0ec5dea1978485ac7381f25", size = 35730, upload-time = "2026-11-25T18:31:12.393Z" },
-]
-
-[[package]]
-name = "livekit-plugins-elevenlabs"
-version = "1.9.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "livekit-agents", extra = ["codecs"] },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/94/52/501e04ff736f63bb982c5d1021b2391fbff1e61cc496386042ebb7a020e5/livekit_plugins_elevenlabs-1.9.0.tar.gz", hash = "sha256:0f8b439d79aa4ec428ad0eeb67f82b83d8a628360b67303ded0a849e0a3101da", size = 31520, upload-time = "2026-11-25T18:31:15.949Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/c6/467b9b4ef3ef347f9edcd848e0f14e8e05718c97a72193d29510f0dfb56c/livekit_plugins_elevenlabs-1.9.0-py3-none-any.whl", hash = "sha256:125bf0846bedad1c37f67cc2992196b144a422dc50bfb67a44e3db5bfc3255ef", size = 34412, upload-time = "2026-11-25T18:31:14.761Z" },
-]
-
-[[package]]
 name = "livekit-plugins-openai"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -601,6 +573,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/86/b521ec42b3b6b9775fa7a7e9080271e2a632b81bb4ed2b9412aeb955241d/livekit_plugins_openai-1.9.0.tar.gz", hash = "sha256:b1bafc327f3b7b62073d7f5cf32254429d21dde3d452bf68bb1b429d5c8685ef", size = 41030, upload-time = "2026-11-25T18:32:15.26Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/93/8614c2a398e1c2e1b1654444e8eaebdf1af68bf9a5946615ba332ed02f9c/livekit_plugins_openai-1.9.0-py3-none-any.whl", hash = "sha256:e95c1f3f7d1e6a2a809fefbd40e1a1b2bc9bc5d4078dabcf198c2ff555a2751a", size = 48650, upload-time = "2026-11-25T18:32:14.055Z" },
+]
+
+[[package]]
+name = "livekit-plugins-sarvam"
+version = "1.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "livekit-agents", extra = ["codecs", "openai"] },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bf/e9/cad9abefb15ef347b0c8dbd9d98879f443cd0b93240e9b40224d920e46da/livekit_plugins_sarvam-1.9.0.tar.gz", hash = "sha256:8576945a8de109419d85ca1041dae4b6bca5e5d603937f734a2a50b6e6e264ae", size = 59124, upload-time = "2026-11-25T18:32:35.456Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/df/f0c820219a05d9bb640f2a71c870f0c34fd5e6d70ea59ca94913ecd942d9/livekit_plugins_sarvam-1.9.0-py3-none-any.whl", hash = "sha256:86506802987ab5c64ae9f56d5d3a12d1f1916e1672e29e7adf3a83fb1618ecdf", size = 63839, upload-time = "2026-11-25T18:32:34.215Z" },
 ]
 
 [[package]]

@@ -9,15 +9,15 @@ from pathlib import Path
 
 import httpx
 from livekit import api
-from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cli
-from livekit.plugins import deepgram, elevenlabs, openai, silero
+from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, UserInputTranscribedEvent, cli
+from livekit.plugins import openai, sarvam, silero
 
 from agents import CallState, IntakeAgent
 
 ROOT = Path(__file__).resolve().parent.parent
 API_URL = os.getenv("API_URL", "http://localhost:4000")
 AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "veda")
-REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_KEY", "DEEPGRAM_API_KEY", "ELEVEN_API_KEY"]
+REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_KEY", "SARVAM_API_KEY"]
 RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID",
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
 
@@ -123,13 +123,20 @@ async def entrypoint(ctx: JobContext) -> None:
     except Exception:
         log.exception("egress failed to start; call continues without a recording")
 
-    tts_opts = {k: v for k, v in {"voice_id": os.getenv("ELEVEN_VOICE_ID"), "base_url": os.getenv("ELEVEN_BASE_URL")}.items() if v}
+    voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
-        stt=deepgram.STT(model="nova-3", language="multi"),
+        stt=sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
         llm=openai.LLM(model="gpt-4.1", temperature=0.3),
-        tts=elevenlabs.TTS(model="eleven_flash_v2_5", **tts_opts),
+        tts=voice,
     )
+
+    @session.on("user_input_transcribed")
+    def follow_language(event: UserInputTranscribedEvent) -> None:
+        if event.is_final and event.language:
+            language = event.language.split("-")[0]
+            if language in {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}:
+                voice.update_options(target_language_code=f"{language}-IN")
 
     async def on_shutdown() -> None:
         lines = []
