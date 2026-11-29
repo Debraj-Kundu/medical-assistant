@@ -10,7 +10,7 @@ docker compose up --build
 
 Open http://localhost:3000. It needs no `.env` and no keys: the inbox shows 6 seeded demo calls. Until keys are added, the widget shows "Voice disabled: keys not set".
 
-To turn voice on, copy `.env.example` to `.env`, fill in the LiveKit, OpenAI, Deepgram and ElevenLabs keys, and run the command again. Recordings also need the Supabase S3 variables and a **public** bucket.
+To turn voice on, copy `.env.example` to `.env`, fill in the LiveKit, OpenAI and Sarvam keys, and run the command again. Recordings also need the Supabase S3 variables and a **public** bucket.
 
 To run 3 analysis workers: `docker compose up --scale post_analysis=3`.
 
