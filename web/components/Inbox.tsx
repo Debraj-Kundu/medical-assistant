@@ -1,5 +1,6 @@
 'use client';
 
+import { Inbox as InboxIcon, PhoneForwarded, PhoneOff, SendHorizontal, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
@@ -25,11 +26,11 @@ export function UrgentBadge() {
 
 const rowKey = (r: Pick<Row, 'call_id' | 'enquiry_id'>) => r.enquiry_id ?? r.call_id;
 
-const SECTIONS: { key: Section; label: string; hint: string }[] = [
-  { key: 'inbox', label: 'Inbox', hint: 'Complete, ready to submit' },
-  { key: 'submitted', label: 'Submitted', hint: 'Sent to the hospital' },
-  { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda' },
-  { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls' },
+const SECTIONS: { key: Section; label: string; hint: string; icon: LucideIcon }[] = [
+  { key: 'inbox', label: 'Inbox', hint: 'Complete, ready to submit', icon: InboxIcon },
+  { key: 'submitted', label: 'Submitted', hint: 'Sent to the hospital', icon: SendHorizontal },
+  { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda', icon: PhoneForwarded },
+  { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls', icon: PhoneOff },
 ];
 
 export default function Inbox({ mode }: { mode: Mode }) {
@@ -108,7 +109,7 @@ export default function Inbox({ mode }: { mode: Mode }) {
           {SECTIONS.map((s) => (
             <button key={s.key} onClick={() => switchSection(s.key)} title={s.hint}
               className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${section === s.key ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground hover:bg-muted'}`}>
-              {s.label}
+              <span className="flex items-center gap-2.5"><s.icon className="size-4 shrink-0" aria-hidden />{s.label}</span>
               <span className={`rounded-full px-2 text-xs ${section === s.key ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{count(s.key)}</span>
             </button>
           ))}

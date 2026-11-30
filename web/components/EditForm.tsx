@@ -127,12 +127,12 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
             <Field name="answer" error={err(`additional_questions.${i}.answer`)}>
               <textarea rows={2} maxLength={1000} value={q.answer} onChange={(e) => setQa(qa.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))} />
             </Field>
-            <button type="button" onClick={() => setQa(qa.filter((_, j) => j !== i))} className="mt-6 text-sm text-muted-foreground hover:text-destructive" aria-label="Remove question">✕</button>
+            <button type="button" onClick={() => setQa(qa.filter((_, j) => j !== i))} className="btn btn-ghost btn-icon mt-6 text-muted-foreground hover:text-destructive" aria-label="Remove question">✕</button>
           </div>
         ))}
         {err('additional_questions') && <p className="text-xs text-destructive">{err('additional_questions')}</p>}
         {qa.length < 30 && (
-          <button type="button" onClick={() => setQa([...qa, { question: '', answer: '' }])} className="text-sm text-primary">+ Add question</button>
+          <button type="button" onClick={() => setQa([...qa, { question: '', answer: '' }])} className="btn btn-ghost btn-sm text-primary">+ Add question</button>
         )}
       </fieldset>
 
@@ -144,8 +144,8 @@ export default function EditForm({ category, patient, payload, errors, busy, onS
       </Field>
 
       <div className="flex gap-2">
-        <button disabled={busy} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Save changes</button>
-        <button type="button" onClick={onCancel} className="rounded-md border border-border px-4 py-2 text-sm">Cancel</button>
+        <button disabled={busy} className="btn btn-primary">Save changes</button>
+        <button type="button" onClick={onCancel} className="btn btn-outline">Cancel</button>
       </div>
     </form>
   );

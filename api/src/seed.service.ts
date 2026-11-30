@@ -34,6 +34,19 @@ export function resolveSeedDates<T>(v: T): T {
   return v;
 }
 
+const HISTORY_DAYS = 180;
+const IST_MS = 330 * 60_000;
+
+// Small seeded PRNG so the history is the same on every fresh database.
+function mulberry32(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 @Injectable()
 export class SeedService implements OnApplicationBootstrap {
   private readonly log = new Logger('Seed');
@@ -45,50 +58,81 @@ export class SeedService implements OnApplicationBootstrap {
       data: Object.entries(DEFAULT_MESSAGES).map(([key, value]) => ({ key, value })),
       skipDuplicates: true,
     });
-    if (await this.prisma.call.count()) return;
-
     const calls: SeedCall[] = resolveSeedDates(JSON.parse(readFileSync(join(__dirname, '..', 'prisma', 'seed', 'demo_calls.json'), 'utf8')));
-    for (const c of calls) {
-      const created_at = new Date(Date.now() - c.minutes_ago * 60_000);
-      const call = await this.prisma.call.create({
-        data: {
-          room_name: c.room_name,
-          started_at: new Date(created_at.getTime() - c.duration * 1000),
-          ended_at: created_at,
-          duration: c.duration,
-          language: c.language,
-          ai_patient_details: c.ai_patient_details as Prisma.InputJsonValue,
-          summary: c.summary,
-          is_urgent: c.is_urgent,
-          red_flag_reason: c.red_flag_reason,
-          is_transferred: c.is_transferred ?? false,
-          transfer_reason: c.transfer_reason ?? null,
-          unanswered_questions: c.unanswered_questions,
-          analysis_status: 'done',
-          created_at,
-          conversation: { create: c.conversation.map((t, seq) => ({ seq, start_ms: seq * 6000, ...t })) },
-        },
-      });
-      for (const e of c.enquiries) {
-        const ai_payload = { ...e.ai_payload, unanswered_questions: c.unanswered_questions, summary: c.summary };
-        const enquiry = await this.prisma.enquiry.create({
-          data: { call_id: call.id, enquiry_type: e.enquiry_type, category: e.category, ai_payload, created_at },
-        });
-        if (!e.submitted) continue;
-        const submission = buildSubmission({
-          enquiry,
-          call,
-          patient: c.ai_patient_details,
-          payload: ai_payload,
-          patientEdited: false,
-          hospitalName: DEFAULT_MESSAGES.hospital_name,
-        });
-        await this.prisma.enquiry.update({
-          where: { id: enquiry.id },
-          data: { status: 'submitted', submitted_at: created_at, submission_payload: submission as Prisma.InputJsonValue },
-        });
+    if (!(await this.prisma.call.count())) {
+      for (const c of calls) await this.insert(c, c.room_name, new Date(Date.now() - c.minutes_ago * 60_000), false);
+      this.log.log(`seeded ${calls.length} demo calls`);
+    }
+    // History for the analytics page: ~6 months of past calls cloned from the demo calls, already submitted.
+    // Times of day, call lengths and the call mix are varied so the charts look like real traffic.
+    // Prefix bumped to h2- when the shape changed; older h1 history is replaced.
+    if (await this.prisma.call.count({ where: { room_name: { startsWith: 'h2-' } } })) return;
+    await this.prisma.call.deleteMany({ where: { room_name: { startsWith: 'hist-' } } });
+    const rnd = mulberry32(42);
+    const pick = <T>(xs: [T, number][]) => {
+      let r = rnd() * xs.reduce((a, [, w]) => a + w, 0);
+      for (const [x, w] of xs) if ((r -= w) < 0) return x;
+      return xs[0][0];
+    };
+    // Template mix: bookings dominate, emergencies and transfers are rare.
+    const mix = calls.map((c, i): [SeedCall, number] => [c, c.is_urgent || c.is_transferred ? 0.6 : c.enquiries[0].category === 'book_appointment' ? 3 : 1.5 + (i % 2)]);
+    // IST hour weights: OPD peaks late morning and early evening.
+    const hours: [number, number][] = [[7, 1], [8, 3], [9, 6], [10, 9], [11, 10], [12, 8], [13, 5], [14, 5], [15, 6], [16, 7], [17, 9], [18, 8], [19, 6], [20, 4], [21, 2], [22, 1]];
+    const istMidnight = new Date(Date.now() + IST_MS);
+    istMidnight.setUTCHours(0, 0, 0, 0);
+    let n = 0;
+    for (let d = 1; d <= HISTORY_DAYS; d++) {
+      const day = new Date(istMidnight.getTime() - d * 86_400_000 - IST_MS); // IST midnight, as UTC
+      const dow = new Date(day.getTime() + IST_MS).getUTCDay();
+      const growth = 1 + (HISTORY_DAYS - d) / HISTORY_DAYS; // traffic doubles over the period
+      const perDay = Math.round((dow === 0 ? 1.5 : dow === 6 ? 3 : 4.5) * growth * (0.6 + rnd() * 0.8));
+      for (let i = 0; i < perDay; i++, n++) {
+        const c = pick(mix);
+        const created_at = new Date(day.getTime() + (pick(hours) * 60 + Math.floor(rnd() * 60)) * 60_000);
+        await this.insert({ ...c, duration: Math.round(c.duration * (0.5 + rnd() * 1.2)) }, `h2-${d}-${i}`, created_at, true);
       }
     }
-    this.log.log(`seeded ${calls.length} demo calls`);
+    this.log.log(`seeded ${n} history calls over ${HISTORY_DAYS} days`);
+  }
+
+  private async insert(c: SeedCall, room_name: string, created_at: Date, submitAll: boolean) {
+    const call = await this.prisma.call.create({
+      data: {
+        room_name,
+        started_at: new Date(created_at.getTime() - c.duration * 1000),
+        ended_at: created_at,
+        duration: c.duration,
+        language: c.language,
+        ai_patient_details: c.ai_patient_details as Prisma.InputJsonValue,
+        summary: c.summary,
+        is_urgent: c.is_urgent,
+        red_flag_reason: c.red_flag_reason,
+        is_transferred: c.is_transferred ?? false,
+        transfer_reason: c.transfer_reason ?? null,
+        unanswered_questions: c.unanswered_questions,
+        analysis_status: 'done',
+        created_at,
+        conversation: { create: c.conversation.map((t, seq) => ({ seq, start_ms: seq * 6000, ...t })) },
+      },
+    });
+    for (const e of c.enquiries) {
+      const ai_payload = { ...e.ai_payload, unanswered_questions: c.unanswered_questions, summary: c.summary };
+      const enquiry = await this.prisma.enquiry.create({
+        data: { call_id: call.id, enquiry_type: e.enquiry_type, category: e.category, ai_payload, created_at },
+      });
+      if (!e.submitted && !submitAll) continue;
+      const submission = buildSubmission({
+        enquiry,
+        call,
+        patient: c.ai_patient_details,
+        payload: ai_payload,
+        patientEdited: false,
+        hospitalName: DEFAULT_MESSAGES.hospital_name,
+      });
+      await this.prisma.enquiry.update({
+        where: { id: enquiry.id },
+        data: { status: 'submitted', submitted_at: created_at, submission_payload: submission as Prisma.InputJsonValue },
+      });
+    }
   }
 }

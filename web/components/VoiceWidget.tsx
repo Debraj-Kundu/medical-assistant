@@ -57,7 +57,7 @@ export default function VoiceWidget() {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
               <p className="text-sm text-muted-foreground">Book an appointment, ask about test prices, timings or jobs. Speak in English, Hindi or Hinglish.</p>
-              <button onClick={start} className="rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90">Start call</button>
+              <button onClick={start} className="btn btn-primary btn-lg rounded-full">Start call</button>
               {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
           )}
@@ -66,9 +66,13 @@ export default function VoiceWidget() {
       <button
         onClick={() => setOpen(!open)}
         aria-label={open ? 'Close voice assistant' : 'Open voice assistant'}
-        className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-2xl text-primary-foreground shadow-lg shadow-primary/30 transition hover:scale-105"
+        className="grid h-20 w-20 place-items-center overflow-hidden rounded-full border-2 border-primary bg-white text-2xl text-primary shadow-lg shadow-primary/30 transition hover:scale-105"
       >
-        {open ? '✕' : '🎙'}
+        {open ? '✕' : (
+          <video src="/veda-bot.mp4?v=2" autoPlay loop muted playsInline aria-hidden className="h-full w-full scale-125 object-cover"
+            // React doesn't render the `muted` attribute, and browsers only autoplay muted video, so set it and start it here.
+            ref={(v) => { if (v) { v.muted = true; v.play().catch(() => {}); } }} />
+        )}
       </button>
     </div>
   );
@@ -86,8 +90,8 @@ function CallPanel({ onEnd }: { onEnd: () => void }) {
 
   return (
     <>
-      <div className="flex h-24 items-center justify-center gap-3 border-b border-border [--lk-fg:var(--color-primary)] [--lk-va-bg:var(--color-muted)]">
-        <BarVisualizer state={state} trackRef={audioTrack} barCount={7} className="h-14 w-40 [&>span]:rounded-full [&>span]:bg-primary/30 [&>span[data-lk-highlighted=true]]:bg-primary" />
+      <div className="flex h-12 items-center justify-center gap-3 border-b border-border [--lk-fg:var(--color-primary)] [--lk-va-bg:var(--color-muted)]">
+        <BarVisualizer state={state} trackRef={audioTrack} barCount={7} className="h-8 w-40 [&>span]:rounded-full [&>span]:bg-primary/30 [&>span[data-lk-highlighted=true]]:bg-primary" />
         <span className="w-20 text-xs text-muted-foreground capitalize">{state}</span>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
@@ -102,10 +106,10 @@ function CallPanel({ onEnd }: { onEnd: () => void }) {
         <div ref={end} />
       </div>
       <div className="flex gap-2 border-t border-border p-3">
-        <button onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)} className="flex-1 rounded-md border border-border py-2 text-sm hover:border-primary">
+        <button onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)} className="btn btn-outline flex-1">
           {isMicrophoneEnabled ? 'Mute' : 'Unmute'}
         </button>
-        <button onClick={onEnd} className="flex-1 rounded-md bg-destructive py-2 text-sm font-semibold text-primary-foreground">End call</button>
+        <button onClick={onEnd} className="btn btn-destructive flex-1">End call</button>
       </div>
     </>
   );

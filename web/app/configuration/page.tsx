@@ -53,7 +53,7 @@ export default function Configuration() {
               {errors[k] && <span className="mt-1 block text-xs text-destructive">{errors[k]}</span>}
             </label>
           ))}
-          <button className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Save</button>
+          <button className="btn btn-primary">Save</button>
         </form>
       )}
     </div>

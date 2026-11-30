@@ -85,12 +85,12 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
         </div>
         {mode === 'staff' && enquiry && enquiry.status !== 'submitted' && !editing && (
           <div className="ml-auto flex gap-2">
-            <button onClick={() => { setTab('overview'); setEditing(true); }} className="rounded-md border border-border px-4 py-2 text-sm hover:border-primary">Edit</button>
-            <button disabled={busy} onClick={submit} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Submit enquiry</button>
+            <button onClick={() => { setTab('overview'); setEditing(true); }} className="btn btn-outline">Edit</button>
+            <button disabled={busy} onClick={submit} className="btn btn-primary">Submit enquiry</button>
           </div>
         )}
         {mode === 'staff' && call.analysis_status === 'failed' && (
-          <button disabled={busy} onClick={retry} className="ml-auto rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Retry analysis</button>
+          <button disabled={busy} onClick={retry} className="btn btn-primary ml-auto">Retry analysis</button>
         )}
       </header>
 
@@ -222,9 +222,9 @@ function Conversation({ call }: { call: Call }) {
         <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">Recording not configured for this call.</p>
       )}
       {hasTranslation && (
-        <div className="inline-flex rounded-md border border-border p-0.5 text-sm">
+        <div className="seg" role="tablist">
           {['Original', 'English'].map((t, i) => (
-            <button key={t} onClick={() => setEnglish(i === 1)} className={`rounded px-3 py-1 ${english === (i === 1) ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}>{t}</button>
+            <button key={t} role="tab" aria-selected={english === (i === 1)} onClick={() => setEnglish(i === 1)}>{t}</button>
           ))}
         </div>
       )}
