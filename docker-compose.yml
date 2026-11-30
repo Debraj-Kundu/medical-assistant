@@ -46,6 +46,7 @@ services:
     environment:
       <<: *livekit
       LIVEKIT_AGENT_NAME: veda
+      DEMO_VIDEO_URL: ${DEMO_VIDEO_URL:-https://www.youtube.com/watch?v=PIqTsxMisb0}
     ports:
       - "3000:3000"
     depends_on:
