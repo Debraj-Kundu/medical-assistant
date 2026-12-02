@@ -95,7 +95,7 @@ services:
       - key: SUPABASE_S3_SECRET_ACCESS_KEY
         sync: false
       - key: SUPABASE_RECORDINGS_BUCKET
-        value: recordings
+        value: voice
 
   # Post-call analysis. The API calls POST /run when a call ends; that also wakes this service from sleep.
   - type: web
