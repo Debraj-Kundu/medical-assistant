@@ -118,7 +118,17 @@ def prewarm(proc: JobProcess) -> None:
 
 # One warm job process (the default is one per CPU) and a long shutdown window: the call is posted to the API
 # during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
-server = AgentServer(setup_fnc=prewarm, num_idle_processes=1, port=HEALTH_PORT, shutdown_process_timeout=180.0)
+# Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
+# load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
+# One instance serves one caller at a time on the free tier, so refusing work by load does not help.
+server = AgentServer(
+    setup_fnc=prewarm,
+    num_idle_processes=1,
+    port=HEALTH_PORT,
+    shutdown_process_timeout=180.0,
+    initialize_process_timeout=60.0,
+    load_threshold=float("inf"),
+)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
