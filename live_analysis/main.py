@@ -21,6 +21,9 @@ REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_
 RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID",
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
 
+# Render (and most hosts) tell a web service which port to bind through $PORT. 8081 is the local default.
+HEALTH_PORT = int(os.getenv("PORT", "8081"))
+
 log = logging.getLogger("live_analysis")
 
 
@@ -37,7 +40,7 @@ def idle_forever(missing: list[str]) -> None:
         def log_message(self, *args):
             pass
 
-    HTTPServer(("0.0.0.0", 8081), Health).serve_forever()
+    HTTPServer(("0.0.0.0", HEALTH_PORT), Health).serve_forever()
 
 
 def load_knowledge_base() -> str:
@@ -90,15 +93,21 @@ async def start_recording(ctx: JobContext) -> str | None:
     return f"{os.environ['SUPABASE_URL'].rstrip('/')}/storage/v1/object/public/{bucket}/{path}"
 
 
+# The API may be asleep (Render free tier wakes in about a minute), so keep trying for a while before giving up.
+# POST /v1/calls/end is idempotent per room_name, so a retry after a timeout cannot create a duplicate call.
+POST_RETRY_DELAYS = [3, 6, 10, 15, 15, 15, 15, 15]
+
+
 async def post_call(payload: dict) -> None:
-    async with httpx.AsyncClient(timeout=10) as client:
-        for attempt in range(3):
+    async with httpx.AsyncClient(timeout=30) as client:
+        for attempt, delay in enumerate([*POST_RETRY_DELAYS, None]):
             try:
                 (await client.post(f"{API_URL}/v1/calls/end", json=payload)).raise_for_status()
                 return
             except Exception as e:
                 log.warning("posting call failed (attempt %d): %s", attempt + 1, e)
-                await asyncio.sleep(2 * (attempt + 1))
+                if delay is not None:
+                    await asyncio.sleep(delay)
     log.error("call %s lost: api unreachable", payload["room_name"])
 
 
@@ -107,7 +116,9 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-server = AgentServer(setup_fnc=prewarm)
+# One warm job process (the default is one per CPU) and a long shutdown window: the call is posted to the API
+# during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
+server = AgentServer(setup_fnc=prewarm, num_idle_processes=1, port=HEALTH_PORT, shutdown_process_timeout=180.0)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)

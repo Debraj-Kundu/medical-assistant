@@ -4,7 +4,6 @@ import { CallsModule } from './modules/calls/calls.module';
 import { ConfigurationModule } from './modules/configuration/configuration.module';
 import { EnquiriesModule } from './modules/enquiries/enquiries.module';
 import { PrismaModule } from './prisma/prisma.service';
-import { SeedService } from './seed.service';
 
 @Controller()
 class HealthController {
@@ -17,6 +16,5 @@ class HealthController {
 @Module({
   imports: [PrismaModule, AnalyticsModule, CallsModule, EnquiriesModule, ConfigurationModule],
   controllers: [HealthController],
-  providers: [SeedService],
 })
 export class AppModule {}

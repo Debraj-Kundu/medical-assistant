@@ -1,0 +1,117 @@
+# Render Blueprint: all four services on the free plan, Supabase as the database.
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo. Render then asks for every variable marked sync: false.
+# Full walkthrough: README.md, "Deploy on Render".
+services:
+  # Staff UI + voice widget
+  - type: web
+    name: veda-web
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: cd web && npm ci --include=dev && npm run build
+    startCommand: cd web && npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: LIVEKIT_AGENT_NAME
+        value: veda
+      - key: NEXT_PUBLIC_API_URL # https://<veda-api>.onrender.com, read at build time
+        sync: false
+      - key: AGENT_URL # https://<veda-agent>.onrender.com, lets a page visit wake the sleeping agent
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DEMO_VIDEO_URL
+        value: https://youtu.be/wTgnehekMx0
+
+  # NestJS + Prisma. Migrates and seeds the database during the build, so start-up is fast.
+  - type: web
+    name: veda-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: cd api && npm ci --include=dev && npm run build && npx prisma migrate deploy && npm run seed
+    startCommand: cd api && node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL # Supabase transaction pooler (6543) + ?pgbouncer=true
+        sync: false
+      - key: DIRECT_URL # Supabase session pooler (5432), used for migrations
+        sync: false
+      - key: CORS_ORIGIN # https://<veda-web>.onrender.com
+        sync: false
+      - key: ANALYSIS_URL # https://<veda-analysis>.onrender.com
+        sync: false
+      - key: ANALYSIS_TOKEN
+        fromService:
+          type: web
+          name: veda-analysis
+          envVarKey: ANALYSIS_TOKEN
+
+  # LiveKit voice agent. Outbound connection to LiveKit only; the HTTP port is just Render's health check.
+  # Sleeps after 15 idle minutes, so keep it awake (see the KEEP_ALIVE workflow) or open the web app first.
+  - type: web
+    name: veda-agent
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./live_analysis/Dockerfile
+    dockerContext: .
+    envVars:
+      - key: LIVEKIT_AGENT_NAME
+        value: veda
+      - key: API_URL # https://<veda-api>.onrender.com
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_S3_ENDPOINT
+        sync: false
+      - key: SUPABASE_S3_REGION
+        sync: false
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SUPABASE_RECORDINGS_BUCKET
+        value: recordings
+
+  # Post-call analysis. The API calls POST /run when a call ends; that also wakes this service from sleep.
+  - type: web
+    name: veda-analysis
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./post_analysis/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ANALYSIS_TOKEN
+        generateValue: true
+      - key: ANALYSIS_MODEL
+        value: openai/gpt-4.1
+      - key: DATABASE_URL # same Supabase pooler URL as the API
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

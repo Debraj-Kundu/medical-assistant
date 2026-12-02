@@ -4,8 +4,9 @@
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "start:prod": "prisma migrate deploy && node dist/main.js",
-    "test": "npm run build && node --test dist/common/validation.test.js dist/modules/enquiries/submission.test.js"
+    "start:prod": "prisma migrate deploy && node dist/seed.js && node dist/main.js",
+    "test": "npm run build && node --test dist/common/validation.test.js dist/modules/enquiries/submission.test.js",
+    "seed": "node dist/seed.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",

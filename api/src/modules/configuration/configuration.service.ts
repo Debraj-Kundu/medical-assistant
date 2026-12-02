@@ -1,9 +1,15 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
 
-const CONFIG_DIR = process.env.CONFIGURATIONS_DIR || join(__dirname, '..', '..', '..', '..', 'configurations');
+// Docker sets CONFIGURATIONS_DIR. Elsewhere (local dev, Render checkout) the repo's configurations/ folder is found relative to the build.
+const CONFIG_DIR =
+  process.env.CONFIGURATIONS_DIR ||
+  [join(__dirname, '..', '..', '..', '..', 'configurations'), join(process.cwd(), '..', 'configurations'), join(process.cwd(), 'configurations')].find((d) =>
+    existsSync(join(d, 'messages.json')),
+  ) ||
+  join(__dirname, '..', '..', '..', '..', 'configurations');
 export const DEFAULT_MESSAGES: Record<string, string> = JSON.parse(readFileSync(join(CONFIG_DIR, 'messages.json'), 'utf8'));
 
 @Injectable()

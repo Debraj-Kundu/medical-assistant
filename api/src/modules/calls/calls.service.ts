@@ -1,17 +1,18 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AnalysisTrigger } from './analysis.trigger';
 import { CallEndDto } from './dto';
 
 @Injectable()
 export class CallsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly analysis: AnalysisTrigger) {}
 
   async end(dto: CallEndDto) {
     const existing = await this.prisma.call.findUnique({ where: { room_name: dto.room_name }, select: { id: true } });
     if (existing) return existing;
     const started = new Date(dto.started_at);
     const ended = new Date(dto.ended_at);
-    return this.prisma.call.create({
+    const created = await this.prisma.call.create({
       data: {
         room_name: dto.room_name,
         started_at: started,
@@ -26,6 +27,8 @@ export class CallsService {
       },
       select: { id: true },
     });
+    this.analysis.kick();
+    return created;
   }
 
   async get(id: string) {
@@ -43,6 +46,7 @@ export class CallsService {
       data: { analysis_status: 'pending', attempts: 0, analysis_error: null, locked_at: null },
     });
     if (!count) throw new ConflictException('only a failed analysis can be retried');
+    this.analysis.kick();
     return { ok: true };
   }
 }

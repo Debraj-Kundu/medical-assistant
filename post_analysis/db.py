@@ -22,11 +22,20 @@ WHERE id = %s
 """
 
 
+def database_url() -> str:
+    """The API's DATABASE_URL carries Prisma-only options (?pgbouncer=true&connection_limit=1) that libpq rejects."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    parts = urlsplit(os.environ["DATABASE_URL"])
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k not in ("pgbouncer", "connection_limit", "pool_timeout", "schema")]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 def connect():
     import psycopg
 
     # prepare_threshold=None keeps it safe behind Supabase's transaction pooler.
-    return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None)
+    return psycopg.connect(database_url(), prepare_threshold=None)
 
 
 def claim() -> tuple[str, int] | None:

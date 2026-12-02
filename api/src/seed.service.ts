@@ -1,11 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shiftDate, todayIst } from './common/validation';
 import { DEFAULT_MESSAGES } from './modules/configuration/configuration.service';
 import { buildSubmission } from './modules/enquiries/submission';
-import { PrismaService } from './prisma/prisma.service';
 
 type SeedCall = {
   room_name: string;
@@ -47,13 +45,17 @@ function mulberry32(a: number) {
   };
 }
 
-@Injectable()
-export class SeedService implements OnApplicationBootstrap {
-  private readonly log = new Logger('Seed');
+const HISTORY_MARKER = '__seed_history_h2_done';
+const CHUNK = 8;
 
-  constructor(private readonly prisma: PrismaService) {}
+// Idempotent: every step checks what is already there, so it is safe to run on every deploy or start.
+// Run by `npm run seed` (Render build step, docker start), not at API boot, so cold starts stay fast.
+export class Seeder {
+  private readonly log = { log: (m: string) => console.log(`[seed] ${m}`) };
 
-  async onApplicationBootstrap() {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async run() {
     await this.prisma.configuration.createMany({
       data: Object.entries(DEFAULT_MESSAGES).map(([key, value]) => ({ key, value })),
       skipDuplicates: true,
@@ -66,8 +68,9 @@ export class SeedService implements OnApplicationBootstrap {
     // History for the analytics page: ~6 months of past calls cloned from the demo calls, already submitted.
     // Times of day, call lengths and the call mix are varied so the charts look like real traffic.
     // Prefix bumped to h2- when the shape changed; older h1 history is replaced.
-    if (await this.prisma.call.count({ where: { room_name: { startsWith: 'h2-' } } })) return;
-    await this.prisma.call.deleteMany({ where: { room_name: { startsWith: 'hist-' } } });
+    if (await this.prisma.configuration.findUnique({ where: { key: HISTORY_MARKER } })) return;
+    // No marker means no history yet, or an earlier run was interrupted halfway: start the history clean.
+    await this.prisma.call.deleteMany({ where: { OR: [{ room_name: { startsWith: 'hist-' } }, { room_name: { startsWith: 'h2-' } }] } });
     const rnd = mulberry32(42);
     const pick = <T>(xs: [T, number][]) => {
       let r = rnd() * xs.reduce((a, [, w]) => a + w, 0);
@@ -80,19 +83,24 @@ export class SeedService implements OnApplicationBootstrap {
     const hours: [number, number][] = [[7, 1], [8, 3], [9, 6], [10, 9], [11, 10], [12, 8], [13, 5], [14, 5], [15, 6], [16, 7], [17, 9], [18, 8], [19, 6], [20, 4], [21, 2], [22, 1]];
     const istMidnight = new Date(Date.now() + IST_MS);
     istMidnight.setUTCHours(0, 0, 0, 0);
-    let n = 0;
+    const jobs: (() => Promise<void>)[] = [];
     for (let d = 1; d <= HISTORY_DAYS; d++) {
       const day = new Date(istMidnight.getTime() - d * 86_400_000 - IST_MS); // IST midnight, as UTC
       const dow = new Date(day.getTime() + IST_MS).getUTCDay();
       const growth = 1 + (HISTORY_DAYS - d) / HISTORY_DAYS; // traffic doubles over the period
       const perDay = Math.round((dow === 0 ? 1.5 : dow === 6 ? 3 : 4.5) * growth * (0.6 + rnd() * 0.8));
-      for (let i = 0; i < perDay; i++, n++) {
+      for (let i = 0; i < perDay; i++) {
         const c = pick(mix);
         const created_at = new Date(day.getTime() + (pick(hours) * 60 + Math.floor(rnd() * 60)) * 60_000);
-        await this.insert({ ...c, duration: Math.round(c.duration * (0.5 + rnd() * 1.2)) }, `h2-${d}-${i}`, created_at, true);
+        const call = { ...c, duration: Math.round(c.duration * (0.5 + rnd() * 1.2)) };
+        jobs.push(() => this.insert(call, `h2-${d}-${i}`, created_at, true));
       }
     }
-    this.log.log(`seeded ${n} history calls over ${HISTORY_DAYS} days`);
+    // The random draws above stay sequential (same history every time); only the database writes run in parallel,
+    // which keeps the first seed against a remote database to about a minute.
+    for (let i = 0; i < jobs.length; i += CHUNK) await Promise.all(jobs.slice(i, i + CHUNK).map((job) => job()));
+    await this.prisma.configuration.upsert({ where: { key: HISTORY_MARKER }, create: { key: HISTORY_MARKER, value: 'done' }, update: { value: 'done' } });
+    this.log.log(`seeded ${jobs.length} history calls over ${HISTORY_DAYS} days`);
   }
 
   private async insert(c: SeedCall, room_name: string, created_at: Date, submitAll: boolean) {
