@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, ApiError, FieldErrors, label } from '@/lib/api';
+import { Skeleton, useAfter, WakeNotice } from '@/components/Loading';
 
 const TABS = {
   Identity: ['bot_name', 'hospital_name'],
@@ -13,6 +14,8 @@ export default function Configuration() {
   const [tab, setTab] = useState<keyof typeof TABS>('Messages');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const waking = useAfter(!values, 5000);
 
   useEffect(() => {
     api<Record<string, string>>('/v1/configuration').then(setValues).catch((e) => setNotice({ ok: false, text: e.message }));
@@ -43,6 +46,12 @@ export default function Configuration() {
         ))}
       </nav>
       {notice && <p className={`mt-4 rounded-md border p-3 text-sm ${notice.ok ? 'border-primary/50 text-primary' : 'border-destructive/50 text-destructive'}`}>{notice.text}</p>}
+      {!values && (
+        <div aria-busy aria-label="Loading configuration" className="mt-6 space-y-5">
+          {(waking || notice) && <WakeNotice />}
+          {[0, 1, 2].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-3 w-32" /><Skeleton className="h-20 w-full" /></div>)}
+        </div>
+      )}
       {values && (
         <form onSubmit={save} className="mt-6 space-y-5">
           {TABS[tab].map((k) => (

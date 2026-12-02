@@ -9,6 +9,7 @@ import {
   useVoiceAssistant,
 } from '@livekit/components-react';
 import { useEffect, useRef, useState } from 'react';
+import { Spinner, useAfter } from './Loading';
 
 type Conn = { serverUrl: string; participantToken: string };
 
@@ -17,6 +18,7 @@ export default function VoiceWidget() {
   const [missing, setMissing] = useState<string[] | null>(null);
   const [conn, setConn] = useState<Conn | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     fetch('/api/token?probe=1')
@@ -26,11 +28,18 @@ export default function VoiceWidget() {
 
   const start = async () => {
     setError(null);
-    const r = await fetch('/api/token', { cache: 'no-store' });
-    const body = await r.json().catch(() => ({}));
-    if (r.status === 503) return setMissing(body.missing);
-    if (!r.ok) return setError('Could not start the call.');
-    setConn(body);
+    setStarting(true);
+    try {
+      const r = await fetch('/api/token', { cache: 'no-store' });
+      const body = await r.json().catch(() => ({}));
+      if (r.status === 503) return setMissing(body.missing);
+      if (!r.ok) return setError('Could not start the call.');
+      setConn(body);
+    } catch {
+      setError('Could not start the call.');
+    } finally {
+      setStarting(false);
+    }
   };
 
   const disabled = !!missing?.length;
@@ -57,7 +66,9 @@ export default function VoiceWidget() {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
               <p className="text-sm text-muted-foreground">Book an appointment, ask about test prices, timings or jobs. Speak in English, Hindi or Hinglish.</p>
-              <button onClick={start} className="btn btn-primary btn-lg rounded-full">Start call</button>
+              <button onClick={start} disabled={starting} className="btn btn-primary btn-lg rounded-full">
+                {starting ? <><Spinner /> Connecting…</> : 'Start call'}
+              </button>
               {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
           )}
@@ -83,6 +94,9 @@ function CallPanel({ onEnd }: { onEnd: () => void }) {
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
   const lines = useTranscriptions();
   const end = useRef<HTMLDivElement>(null);
+  // Until Veda joins and is ready, say so. A sleeping free-tier agent can take about a minute.
+  const joining = state === 'disconnected' || state === 'connecting' || state === 'initializing';
+  const slowJoin = useAfter(joining, 8000);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
@@ -95,6 +109,16 @@ function CallPanel({ onEnd }: { onEnd: () => void }) {
         <span className="w-20 text-xs text-muted-foreground capitalize">{state}</span>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
+        {joining && (
+          <p role="status" className="flex items-start gap-2 rounded-md border border-border bg-muted/50 p-3 text-muted-foreground">
+            <Spinner className="mt-0.5 text-primary" />
+            <span>
+              {slowJoin
+                ? 'Veda is waking up. Free hosting sleeps after 15 minutes of inactivity, so this can take up to a minute. Please stay on the call.'
+                : 'Connecting to Veda…'}
+            </span>
+          </p>
+        )}
         {lines.map((l) => {
           const mine = l.participantInfo.identity === localParticipant.identity;
           return (

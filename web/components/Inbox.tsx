@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
+import { DetailSkeleton, ListSkeleton, Spinner, useAfter, WakeNotice } from './Loading';
 
 export type Mode = 'staff' | 'hospital';
 
@@ -41,25 +42,39 @@ export default function Inbox({ mode }: { mode: Mode }) {
   const [filters, setFilters] = useState({ category: '', urgent: '', search: '' });
   const [selected, setSelected] = useState<{ callId: string; enquiryId: string | null } | null>(null);
   const [call, setCall] = useState<Call | null>(null);
+  // `loaded`: the list has arrived at least once (until then we show placeholders). `fetching`: a visible reload is running.
+  const [loaded, setLoaded] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const [callFailed, setCallFailed] = useState(false);
+  const waking = useAfter(!loaded, 5000);
 
-  const loadRows = useCallback(async () => {
+  // `silent` is the 5-second background refresh: it never shows a spinner.
+  const loadRows = useCallback(async (silent = false) => {
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
     if (mode === 'hospital') qs.set('section', 'submitted');
+    if (!silent) setFetching(true);
     try {
       setRows(await api<Row[]>(`/v1/enquiries?${qs}`));
       setError(null);
+      setLoaded(true);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
+    } finally {
+      setFetching(false);
     }
   }, [filters, mode]);
 
   const loadCall = useCallback(async () => {
-    if (selected) setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
+    if (!selected) return;
+    setCallFailed(false);
+    const fresh = await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null);
+    if (fresh) setCall(fresh);
+    else setCallFailed(true);
   }, [selected]);
 
   useEffect(() => {
     loadRows();
-    const t = setInterval(loadRows, 5000);
+    const t = setInterval(() => loadRows(true), 5000);
     return () => clearInterval(t);
   }, [loadRows]);
 
@@ -117,7 +132,10 @@ export default function Inbox({ mode }: { mode: Mode }) {
       )}
       <aside className="flex w-[380px] shrink-0 flex-col border-r border-border bg-card">
         <div className="space-y-2 border-b border-border p-3">
-          <h2 className="text-sm font-semibold text-muted-foreground">{mode === 'hospital' ? 'Submitted enquiries' : SECTIONS.find((s) => s.key === section)!.hint}</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+            {mode === 'hospital' ? 'Submitted enquiries' : SECTIONS.find((s) => s.key === section)!.hint}
+            {fetching && loaded && <Spinner className="text-primary" />}
+          </h2>
           <input placeholder="Search name or mobile" value={filters.search} onChange={set('search')} maxLength={100} />
           <div className="grid grid-cols-2 gap-2 text-sm">
             <select value={filters.category} onChange={set('category')} aria-label="Category">
@@ -131,7 +149,9 @@ export default function Inbox({ mode }: { mode: Mode }) {
             </select>
           </div>
         </div>
-        {error && <p className="p-3 text-sm text-destructive">{error}</p>}
+        {!loaded && (waking || error) && <WakeNotice className="m-3" />}
+        {loaded && error && <p className="p-3 text-sm text-destructive">{error}</p>}
+        {!loaded ? <ListSkeleton /> : (
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {visible.map((r) => {
             const active = selected && (selected.enquiryId ?? selected.callId) === rowKey(r);
@@ -159,9 +179,10 @@ export default function Inbox({ mode }: { mode: Mode }) {
           })}
           {!visible.length && !error && <li className="p-4 text-sm text-muted-foreground">Nothing here yet.</li>}
         </ul>
+        )}
       </aside>
       <section className="min-w-0 flex-1 overflow-y-auto">
-        {call && selected ? (
+        {call && selected && call.id === selected.callId ? (
           <EnquiryDetail
             key={`${call.id}:${selected.enquiryId}`}
             call={call}
@@ -171,6 +192,13 @@ export default function Inbox({ mode }: { mode: Mode }) {
             onChanged={refresh}
             missing={selectedRow?.missing}
           />
+        ) : callFailed ? (
+          <div className="space-y-3 p-8 text-sm">
+            <p className="text-destructive">Could not load this call.</p>
+            <button onClick={loadCall} className="btn btn-outline btn-sm">Try again</button>
+          </div>
+        ) : selected || !loaded ? (
+          <DetailSkeleton />
         ) : (
           <p className="p-8 text-muted-foreground">Select an enquiry to see its details.</p>
         )}

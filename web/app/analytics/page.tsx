@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, label } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
+import { Skeleton, Spinner, useAfter, WakeNotice } from '@/components/Loading';
 
 type Totals = { calls: number; enquiries: number; submitted: number; urgent: number; transferred: number; avg_duration: number };
 type Bucket = { bucket: string; calls: number; medical: number; admin: number; submitted: number; urgent: number; avg_duration: number };
@@ -29,6 +30,9 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOURS = Array.from({ length: 17 }, (_, i) => i + 7); // 07:00 - 23:00
 const AXIS = { fontSize: 12, fill: 'var(--muted-foreground)' };
 
+// True until the first response arrives: every Card shows a placeholder instead of an empty chart.
+const Pending = createContext(false);
+
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
 const mins = (s: number) => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 
@@ -38,10 +42,18 @@ export default function Analytics() {
   const [language, setLanguage] = useState('');
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const waking = useAfter(!data, 5000);
 
   useEffect(() => {
     const qs = new URLSearchParams({ period, category, language });
-    api<Data>(`/v1/analytics?${qs}`).then((d) => (setData(d), setError(null))).catch((e) => setError(`Cannot reach the api: ${e.message}`));
+    let stale = false; // a newer filter choice replaced this request
+    setLoading(true);
+    api<Data>(`/v1/analytics?${qs}`)
+      .then((d) => !stale && (setData(d), setError(null)))
+      .catch((e) => !stale && setError(`Cannot reach the api: ${e.message}`))
+      .finally(() => !stale && setLoading(false));
+    return () => { stale = true; };
   }, [period, category, language]);
 
   const fmt = (b: string) => new Date(b).toLocaleDateString('en-IN', period === 'day' ? { day: 'numeric', month: 'short' } : { month: 'short', year: '2-digit' });
@@ -57,7 +69,10 @@ export default function Analytics() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
             <h1 className="text-xl font-semibold">Analytics</h1>
-            <p className="text-sm text-muted-foreground">Voice assistant performance · {range} · IST</p>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              Voice assistant performance · {range} · IST
+              {loading && data && <Spinner className="text-primary" />}
+            </p>
           </div>
           <Filter label="Category">
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -82,8 +97,11 @@ export default function Analytics() {
           </Filter>
         </div>
         {error && <p className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+        {!data && (waking || error) && <WakeNotice />}
 
         {/* KPIs */}
+        <Pending.Provider value={!data}>
+        <div aria-busy={loading} className={`space-y-4 transition-opacity ${loading && data ? 'opacity-60' : ''}`}>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <Kpi name="Total calls" value={c?.calls} delta={c && p && change(c.calls, p.calls)} hint={prevLabel} />
           <Kpi name="Enquiries captured" value={c?.enquiries} delta={c && p && change(c.enquiries, p.enquiries)} hint={prevLabel} />
@@ -164,6 +182,8 @@ export default function Analytics() {
             </table>
           </div>
         </Card>
+        </div>
+        </Pending.Provider>
       </div>
     </div>
   );
@@ -199,7 +219,7 @@ function Card({ title, desc, className = '', children }: { title: string; desc: 
     <section className={`rounded-xl border border-border bg-card p-5 shadow-sm ${className}`}>
       <h2 className="font-semibold">{title}</h2>
       <p className="mb-4 text-sm text-muted-foreground">{desc}</p>
-      {children}
+      {useContext(Pending) ? <Skeleton className="h-48 w-full" /> : children}
     </section>
   );
 }
@@ -208,7 +228,14 @@ function Kpi({ name, value, sub, delta, hint }: { name: string; value?: string |
   return (
     <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
       <p className="text-sm text-muted-foreground">{name}</p>
-      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value ?? '—'}</p>
+      {value === undefined ? (
+        <>
+          <Skeleton className="mt-3 h-8 w-20" />
+          <Skeleton className="mt-3 h-3 w-28" />
+        </>
+      ) : (
+      <>
+      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">
         {delta ? (
           <span className={delta.good === null ? '' : delta.good ? 'font-medium text-emerald-700' : 'font-medium text-red-700'}>{delta.text}</span>
@@ -218,6 +245,8 @@ function Kpi({ name, value, sub, delta, hint }: { name: string; value?: string |
         {delta ? hint : ''}
         {sub && <span className="block">{sub}</span>}
       </p>
+      </>
+      )}
     </div>
   );
 }
