@@ -116,14 +116,15 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-# One warm job process (the default is one per CPU) and a long shutdown window: the call is posted to the API
+# No warm idle process: a second copy of the VAD model would push the 512 MB free instance out of memory.
+# The job process starts when a call arrives. Long shutdown window: the call is posted to the API
 # during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
 # Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
 # load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
 # One instance serves one caller at a time on the free tier, so refusing work by load does not help.
 server = AgentServer(
     setup_fnc=prewarm,
-    num_idle_processes=1,
+    num_idle_processes=0,
     port=HEALTH_PORT,
     shutdown_process_timeout=180.0,
     initialize_process_timeout=60.0,
