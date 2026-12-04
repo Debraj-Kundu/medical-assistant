@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from livekit import api
-from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, UserInputTranscribedEvent, cli
+from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
 from livekit.plugins import openai, sarvam, silero
 
 from agents import CallState, IntakeAgent
@@ -122,8 +122,11 @@ def prewarm(proc: JobProcess) -> None:
 # Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
 # load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
 # One instance serves one caller at a time on the free tier, so refusing work by load does not help.
+# THREAD: run each call in a thread of this process instead of a separate process. A separate process loads the
+# whole voice stack again (about 150 MB each, plus helpers), which was pushing the 512 MB free instance over its limit.
 server = AgentServer(
     setup_fnc=prewarm,
+    job_executor_type=JobExecutorType.THREAD,
     num_idle_processes=0,
     port=HEALTH_PORT,
     shutdown_process_timeout=180.0,
