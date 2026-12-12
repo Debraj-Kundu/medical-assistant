@@ -93,6 +93,22 @@ async def strip_voice_tags(text):
         yield VOICE_TAG.sub("", held)
 
 
+# Unicode blocks of the Indian scripts Veda speaks. Devanagari is Hindi unless the detector said Marathi.
+SCRIPTS = [(0x0900, 0x097F, "hi"), (0x0980, 0x09FF, "bn"), (0x0A00, 0x0A7F, "pa"), (0x0A80, 0x0AFF, "gu"), (0x0B00, 0x0B7F, "od"),
+           (0x0B80, 0x0BFF, "ta"), (0x0C00, 0x0C7F, "te"), (0x0C80, 0x0CFF, "kn"), (0x0D00, 0x0D7F, "ml")]
+
+
+def last_language(text: str, detected: str) -> str:
+    """The language of the caller's LAST words. A caller who mixes ("... मुझे appointment चाहिए ... నాకు రేపు కావాలి")
+    is answered in the language they ended in; the detector gives one label for the whole sentence."""
+    for word in reversed(text.split()):
+        for ch in word:
+            for lo, hi, code in SCRIPTS:
+                if lo <= ord(ch) <= hi:
+                    return "mr" if code == "hi" and detected == "mr" else code
+    return detected
+
+
 def _shared(state: CallState) -> str:
     m = state.messages
     voice = prompts.SPEAKING + (prompts.EXPRESSIVE if state.expressive else "")
@@ -106,6 +122,13 @@ def _hang_up_after_reply(ctx: RunContext) -> None:
 
 class CoreAgent(Agent):
     """Tools every calling agent has: the emergency path and hanging up."""
+
+    async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
+        # Name the reply language every turn, so a caller who mixes languages is answered in the one they used last.
+        name = LANGUAGE_NAMES.get(self.state.language)
+        if name:
+            turn_ctx.add_message(role="system", content=f"The caller's latest words were in {name}. Reply in {name}; "
+                                 "if they mixed it with English, mix the same way.")
 
     def transcription_node(self, text, model_settings):
         # Voice tags (<emotion .../>, <break .../>) go to Cartesia but never into what the caller or staff read.
@@ -346,14 +369,26 @@ class AdminAgent(VedaAgent):
         return self._handoff(MedicalAgent)
 
 
+CHECK_QUESTIONS = {
+    "feeling": "how they feel now compared with the visit",
+    "medicines": "whether they are taking the medicines or following the doctor's advice",
+    "new_problem": "whether they have any new problem",
+    "doctor_questions": "whether they have any question for the doctor",
+}
+
+
 class FollowUpAgent(CoreAgent):
     """Calls a patient after their visit: how are they, are they taking the medicines, any red flags."""
 
     def __init__(self, state: CallState) -> None:
         f = state.followup
-        text = _shared(state) + prompts.FOLLOWUP.format(
-            patient_name=f.get("patient_name") or "the patient", reason=f.get("reason") or "their recent visit"
-        )
+        ask_only = (f.get("notice") or {}).get("ask_only")
+        args = {"patient_name": f.get("patient_name") or "the patient", "reason": f.get("reason") or "their recent visit"}
+        if ask_only:
+            missing = ", ".join(CHECK_QUESTIONS.get(k, k) for k in ask_only)
+            text = _shared(state) + prompts.FOLLOWUP_MISSING.format(missing=missing, **args)
+        else:
+            text = _shared(state) + prompts.FOLLOWUP.format(**args)
         super().__init__(state, text)
 
     @function_tool
@@ -363,6 +398,10 @@ class FollowUpAgent(CoreAgent):
         outcome: Literal["recovering", "not_improving", "wrong_person", "call_later"],
         summary: str,
         wants_doctor_callback: bool,
+        feeling: str | None = None,
+        medicines: str | None = None,
+        new_problem: str | None = None,
+        doctor_questions: str | None = None,
     ) -> str:
         """Save the result of this follow-up call. Call once, before end_call.
 
@@ -370,11 +409,17 @@ class FollowUpAgent(CoreAgent):
             outcome: recovering, not_improving, wrong_person or call_later.
             summary: Two short English sentences: how the patient is, medicines, any questions for the doctor, or when to call back.
             wants_doctor_callback: True if the patient is worse, not improving, or wants the hospital to arrange a review.
+            feeling: How they feel compared with the visit, in a few English words ("better", "same, knee still hurts"). Empty if not answered.
+            medicines: Whether they take the medicines or follow the advice ("yes", "stopped after 3 days"). Empty if not answered.
+            new_problem: Any new problem in a few words, or "none". Empty if not asked or not answered.
+            doctor_questions: Their questions for the doctor, or "none". Empty if not asked or not answered.
         """
+        answers = {"feeling": feeling, "medicines": medicines, "new_problem": new_problem, "doctor_questions": doctor_questions}
         self.state.followup_result = {
             "outcome": outcome,
             "summary": summary[:1000],
             "needs_attention": wants_doctor_callback or outcome == "not_improving",
+            "answers": {k: (v or "").strip()[:200] or None for k, v in answers.items()},
         }
         if self.state.copilot:
             self.state.copilot.set_flag(followup_outcome=outcome)

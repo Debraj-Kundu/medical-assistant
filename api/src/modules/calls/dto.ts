@@ -50,7 +50,7 @@ export class CallEndDto {
   followup_id?: string | null;
 
   @IsOptional() @IsObject()
-  followup_result?: { outcome?: string; summary?: string; needs_attention?: boolean } | null;
+  followup_result?: { outcome?: string; summary?: string; needs_attention?: boolean; answers?: Record<string, string | null> } | null;
 
   @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => TranscriptLineDto)
   transcript: TranscriptLineDto[];

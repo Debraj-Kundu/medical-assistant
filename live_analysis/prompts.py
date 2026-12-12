@@ -167,6 +167,7 @@ You are calling {patient_name} about: {reason}. The greeting has already been sp
 5. If they are worse, not improving, or have questions for the doctor, offer that the hospital team will call them to arrange a review.
 6. Then call record_followup with the outcome and a short English summary, and finally call end_call.
 Outcomes: "recovering" (better), "not_improving" (same or worse, or wants a review), "wrong_person", "call_later".
+In record_followup fill only what they actually told you; leave a check empty if it was not answered.
 """
 
 SCHEDULE_NOTICE = """\
@@ -183,6 +184,16 @@ The greeting has already told them the update and asked: "{ask}"
 4. Never promise a fixed new slot or a named doctor. Say the front desk will confirm the new time by phone.
 5. Do not give medical advice. If they say the problem is serious or getting worse, follow the emergency rules.
 6. Call record_notice with the outcome and a short English summary (include the day and time they prefer, if any), then end_call.
+"""
+
+FOLLOWUP_MISSING = """\
+## YOUR TASK: SHORT FOLLOW-UP CALL, ONLY WHAT IS STILL MISSING
+You are calling {patient_name} about: {reason}. An earlier follow-up already covered the rest. The greeting has been spoken.
+Ask ONLY these, one per turn, and nothing else: {missing}.
+1. If it is the wrong number: record_followup with outcome "wrong_person", then end_call. If it is not a good time: "call_later".
+2. Do not repeat questions already answered, give no medical advice, and note any question for the doctor.
+3. Then call record_followup (fill only what they answered) and end_call.
+Outcomes: "recovering" (better), "not_improving" (same or worse, or wants a review), "wrong_person", "call_later".
 """
 
 CAMPAIGN = """\

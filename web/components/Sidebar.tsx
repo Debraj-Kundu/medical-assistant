@@ -18,7 +18,7 @@ const NAV: { href: string; label: string; icon: string; group: string }[] = [
   { href: '/interpreter', label: 'Interpreter', icon: 'globe', group: 'Care' },
   { href: '/voice-notes', label: 'Voice notes', icon: 'note', group: 'Care' },
   { href: '/passport', label: 'Patient Passport', icon: 'shield', group: 'Care' },
-  { href: '/insights?tab=teach', label: 'Teach Veda', icon: 'book', group: 'Knowledge' },
+  { href: '/teach', label: 'Teach Veda', icon: 'book', group: 'Knowledge' },
 ];
 
 export function Logo({ dark = false }: { dark?: boolean }) {
@@ -69,7 +69,7 @@ export default function Sidebar() {
           <div key={g}>
             <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[.14em] text-white/35">{g}</p>
             {NAV.filter((n) => n.group === g).map((n) => {
-              const active = n.href.includes('?') ? false : path.startsWith(n.href);
+              const active = path.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href}
                   className={`group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${active ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>

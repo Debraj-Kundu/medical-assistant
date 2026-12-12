@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { api, ApiError, Call, FieldErrors, Join, label, Patient, Payload } from '@/lib/api';
+import FollowupHistory from './FollowupHistory';
 import RoomCall from './RoomCall';
 import { CATEGORY_FIELDS } from '@/lib/fields';
 import EditForm from './EditForm';
@@ -15,6 +16,8 @@ type Props = {
   onChanged: () => Promise<void>;
   missing?: string[];
 };
+
+const FOLLOWUP_CATEGORIES = ['book_appointment', 'reschedule_appointment', 'cancel_appointment'];
 
 export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChanged, missing = [] }: Props) {
   const enquiry = call.enquiries.find((e) => e.id === enquiryId) ?? null;
@@ -74,7 +77,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
     run(async () => {
       const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ enquiry_id: enquiry!.id, channel }) });
       if (r.join) setJoin(r.join);
-      else setNotice({ ok: true, text: 'Follow-up call started. Track it on the Follow-ups page.' });
+      else setNotice({ ok: true, text: 'Follow-up call started. Its answers appear below as soon as it ends.' });
     });
 
   // The hospital only ever sees submitted enquiries, so it must not get links to drafts from the same call.
@@ -99,12 +102,6 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
             <button disabled={busy} onClick={submit} className="btn">Submit enquiry</button>
           </div>
         )}
-        {mode === 'staff' && enquiry && enquiry.status === 'submitted' && (
-          <div className="ml-auto flex gap-2">
-            <button disabled={busy} onClick={() => followUp('phone')} className="btn">📞 Follow-up call</button>
-            <button disabled={busy} onClick={() => followUp('browser')} className="btn-ghost">🎧 Test follow-up</button>
-          </div>
-        )}
         {mode === 'staff' && call.analysis_status === 'failed' && (
           <button disabled={busy} onClick={retry} className="btn ml-auto">Retry analysis</button>
         )}
@@ -122,6 +119,9 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       )}
       {call.is_urgent && call.red_flag_reason && (
         <p className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/5 p-4 text-sm font-medium text-destructive">Red flag: {call.red_flag_reason}</p>
+      )}
+      {mode === 'staff' && enquiry && FOLLOWUP_CATEGORIES.includes(enquiry.category) && (
+        <FollowupHistory enquiryId={enquiry.id} onCall={followUp} busy={busy} />
       )}
       {join && <div className="mt-4"><RoomCall join={join} onEnd={() => setJoin(null)} className="h-[360px]" /></div>}
       {call.kind === 'callback' && (

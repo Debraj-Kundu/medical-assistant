@@ -99,6 +99,7 @@ export default function ScheduleUpdates() {
   const field = 'w-full rounded-xl border border-input bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-primary focus:ring-2 focus:ring-accent';
 
   return (
+    <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-6xl space-y-6 p-8">
       <PageHeader
         eyebrow="Front desk"
@@ -245,6 +246,7 @@ export default function ScheduleUpdates() {
           );
         })}
       </section>
+    </div>
     </div>
   );
 }

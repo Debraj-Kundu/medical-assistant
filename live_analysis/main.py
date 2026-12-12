@@ -18,7 +18,7 @@ import redflags
 import keys
 import spool
 from agents import (CAMPAIGN_TAGS, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
-                    returning_greeting, clean, warm_transfer,
+                    returning_greeting, clean, last_language, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
 
@@ -304,7 +304,7 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_transcript(event: UserInputTranscribedEvent) -> None:
         if not event.is_final:
             return
-        language = (event.language or "").split("-")[0]
+        language = last_language(event.transcript, (event.language or "").split("-")[0])
         # Short replies ("ok", "haan", "yes") are often detected as the wrong language; switching the voice on them
         # makes Veda jump languages mid-call. Switch on a real sentence (3+ words) or on an Indian script (देवनागरी, தமிழ், ...).
         latin = all(ord(c) < 0x250 for c in event.transcript if c.isalpha())
@@ -428,8 +428,12 @@ async def entrypoint(ctx: JobContext) -> None:
     elif kind == "followup":
         await session.start(agent=FollowUpAgent(state), room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
-        await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
-                    f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?")
+        if (state.followup.get("notice") or {}).get("ask_only"):
+            await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, calling back about your recent visit. "
+                        f"I have just one or two quick questions we did not cover last time. Is this a good time?")
+        else:
+            await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
+                        f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?")
     else:
         await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
         greeting = m["greeting_message"]

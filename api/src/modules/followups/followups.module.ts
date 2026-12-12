@@ -5,13 +5,17 @@ import {
 } from '@nestjs/common';
 import { browserJoin, dispatchAgent, phoneEnabled, toE164 } from '../../common/livekit';
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type Json = Record<string, any>;
 const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = Number(process.env.FOLLOWUP_RETRY_MINUTES || 2);
 
-export type FollowupResult = { outcome?: string; summary?: string; needs_attention?: boolean } | null;
+export type FollowupResult = { outcome?: string; summary?: string; needs_attention?: boolean; answers?: Record<string, string | null> } | null;
+
+/** What a follow-up check covers. A follow-up on the same enquiry asks only the ones still unanswered. */
+export const CHECKS = ['feeling', 'medicines', 'new_problem', 'doctor_questions'] as const;
 
 const label = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
@@ -30,8 +34,18 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  list() {
-    return this.prisma.followup.findMany({ orderBy: { created_at: 'desc' }, take: 200 });
+  list(enquiryId?: string) {
+    return this.prisma.followup.findMany({ where: enquiryId ? { enquiry_id: enquiryId } : {}, orderBy: { created_at: 'desc' }, take: 200 });
+  }
+
+  /** Answers gathered over every earlier follow-up on this enquiry (latest wins), and the checks still missing. */
+  async progress(enquiryId: string) {
+    const past = await this.prisma.followup.findMany({
+      where: { enquiry_id: enquiryId, kind: 'checkup', answers: { not: Prisma.DbNull } }, orderBy: { created_at: 'asc' }, select: { answers: true },
+    });
+    const answers: Record<string, string> = {};
+    for (const f of past) for (const [k, v] of Object.entries((f.answers ?? {}) as Json)) if (v) answers[k] = String(v);
+    return { answers, missing: CHECKS.filter((k) => !answers[k]), calls: past.length };
   }
 
   /** Builds the follow-up from an enquiry (name, mobile, what the visit was for), or from fields given directly. */
@@ -62,12 +76,16 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException('Phone line not configured (SIP_OUTBOUND_TRUNK_ID). Use "Test in browser".');
     }
     const delay = Math.max(0, Math.min(Number(body.delay_minutes) || 0, 60 * 24 * 30));
+    // A repeat follow-up asks only what earlier ones did not capture; once all is captured it is a fresh full check.
+    const prog = await this.progress(String(body.enquiry_id));
+    const ask_only = prog.calls && prog.missing.length && prog.missing.length < CHECKS.length ? prog.missing : null;
     const f = await this.prisma.followup.create({
       data: {
         enquiry_id: body.enquiry_id ?? null, source_call_id, patient_name: name, phone: e164 ?? 'browser',
         reason: String(reason ?? 'recent visit').slice(0, 300), channel,
         status: channel === 'browser' ? 'calling' : 'scheduled', due_at: new Date(Date.now() + delay * 60_000),
         attempts: channel === 'browser' ? 1 : 0,
+        notice: ask_only ? { ask_only } : undefined,
       },
     });
     if (channel === 'browser') {
@@ -289,6 +307,7 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
       data: {
         status: outcome === 'call_later' ? 'call_later' : 'completed',
         outcome,
+        answers: result?.answers ? (Object.fromEntries(CHECKS.map((k) => [k, result.answers?.[k] || null])) as Prisma.InputJsonValue) : undefined,
         outcome_summary: urgent ? `Red flag: ${redFlag ?? 'emergency'}` : result?.summary ?? 'The call ended before the check-in finished.',
         needs_attention: urgent || !!result?.needs_attention || outcome === 'incomplete',
       },
@@ -301,8 +320,13 @@ export class FollowupsController {
   constructor(private readonly followups: FollowupsService) {}
 
   @Get()
-  list() {
-    return this.followups.list();
+  list(@Query('enquiry_id') enquiryId?: string) {
+    return this.followups.list(enquiryId);
+  }
+
+  @Get('progress')
+  progress(@Query('enquiry_id') enquiryId = '') {
+    return this.followups.progress(enquiryId);
   }
 
   @Post()

@@ -100,6 +100,7 @@ model followup {
 
   @@index([status, due_at])
   @@index([batch_id])
+  answers         Json?
 }
 
 model kb_entry {

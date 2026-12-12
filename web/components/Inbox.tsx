@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
@@ -75,6 +75,17 @@ export default function Inbox({ mode }: { mode: Mode }) {
 
   const visible = rows.filter((r) => r.section === section);
   const count = (s: Section) => rows.filter((r) => r.section === s).length;
+
+  // A link from Follow-ups (/enquiries?enquiry=<id>) opens that enquiry in its section, once.
+  const deepLink = useRef(typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('enquiry') : null);
+  useEffect(() => {
+    const id = deepLink.current;
+    const r = id ? rows.find((x) => x.enquiry_id === id) : null;
+    if (!r) return;
+    deepLink.current = null;
+    setSection(r.section);
+    setSelected({ callId: r.call_id, enquiryId: r.enquiry_id });
+  }, [rows]);
 
   // Open the top enquiry of the section when nothing is selected (page open, section switch).
   useEffect(() => {
