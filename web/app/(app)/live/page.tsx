@@ -60,7 +60,15 @@ export default function Live() {
 
         <div className="mt-8 flex items-center gap-3">
           <h2 className="text-lg font-semibold">On the line now</h2>
-          {live.length > 0 && <Pill tone="lime" dot>{live.length} live</Pill>}
+          <Pill tone={live.length ? 'lime' : 'neutral'} dot={live.length > 0}>
+            {live.length} {live.length === 1 ? 'caller' : 'callers'} in call
+          </Pill>
+          {live.length > 0 && (
+            <span className="text-sm text-muted-foreground">
+              {Object.entries(live.reduce<Record<string, number>>((m, c) => ({ ...m, [c.kind]: (m[c.kind] ?? 0) + 1 }), {}))
+                .map(([k, n]) => `${n} ${KIND[k] ?? k}`).join(' · ')}
+            </span>
+          )}
         </div>
         <div className="mt-4">
           {live.length || ended.length ? (
