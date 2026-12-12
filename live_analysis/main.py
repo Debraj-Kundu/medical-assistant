@@ -15,6 +15,7 @@ from livekit.plugins import noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
+import spool
 from agents import CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, trigger_emergency
 from live import LiveCopilot
 
@@ -108,7 +109,14 @@ async def post_call(payload: dict) -> None:
         if delay is None:
             break
         await asyncio.sleep(delay)
-    log.error("call %s lost: api unreachable", payload["room_name"])
+    spool.save(payload)  # kept on disk; the next call sends it again
+
+
+_background: set[asyncio.Task] = set()
+
+
+async def _send_spooled(payload: dict) -> bool:
+    return await backend.post("/v1/calls/end", payload, timeout=10) is not None
 
 
 async def dial(ctx: JobContext, phone: str, identity: str) -> bool:
@@ -163,6 +171,9 @@ async def entrypoint(ctx: JobContext) -> None:
     meta = json.loads(ctx.job.metadata or "{}")
     kind = meta.get("mode", "intake")
     await ctx.connect()
+    # Deliver any call saved while the API was down. Keep a reference so the task is not garbage-collected.
+    _background.add(t := asyncio.create_task(spool.flush(_send_spooled)))
+    t.add_done_callback(_background.discard)
     started = datetime.now(timezone.utc)
     today = datetime.now(IST).strftime("%A, %d %B %Y")
     messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())

@@ -79,6 +79,7 @@ services:
       - "8081:8081"
     volumes:
       - ./knowledge_base:/app/knowledge_base:ro
+      - agent_spool:/app/spool # calls the API could not take yet; sent again on the next call
     depends_on:
       - api
 
@@ -95,4 +96,5 @@ services:
       - api
 
 volumes:
+  agent_spool:
   pgdata:
