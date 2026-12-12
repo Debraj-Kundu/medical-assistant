@@ -64,6 +64,7 @@ export default function VoiceWidget() {
       const r = await fetch('/api/token', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
       const body = await r.json().catch(() => ({}));
       if (r.status === 503) return setMissing(body.missing);
+      if (r.status === 429) return setError(`Too many calls from this connection. Please wait ${Math.ceil((body.retry_after ?? 60) / 60)} minute(s) and try again.`);
       if (!r.ok) return setError('Could not start the call. Please try again in a moment.');
       startedAt.current = Date.now();
       lastLine.current = '';

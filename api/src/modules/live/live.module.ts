@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Param, Post } from '@nestjs/common';
+import { AgentKeyGuard } from '../../common/agent-key.guard';
+import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Param, Post, UseGuards } from '@nestjs/common';
 
 type LiveCall = {
   room: string;
@@ -49,6 +50,7 @@ export class LiveController {
     return this.live.active();
   }
 
+  @UseGuards(AgentKeyGuard)
   @Post(':room')
   @HttpCode(200)
   update(@Param('room') room: string, @Body() body: Record<string, unknown>) {

@@ -38,6 +38,7 @@ services:
       PLIVO_WEBHOOK_KEY: ${PLIVO_WEBHOOK_KEY:-}
       PARTNER_HOSPITALS: ${PARTNER_HOSPITALS:-}
       COST_PER_MINUTE_INR: ${COST_PER_MINUTE_INR:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
     ports:
       - "4000:4000"
     depends_on:
@@ -75,6 +76,7 @@ services:
       LIVEKIT_AGENT_NAME: veda
       API_URL: http://api:4000
       RECEPTION_PHONE: ${RECEPTION_PHONE:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
     ports:
       - "8081:8081"
     volumes:

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { AgentKeyGuard } from '../../common/agent-key.guard';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { CallsService } from './calls.service';
 import { CallEndDto } from './dto';
 
@@ -6,6 +7,7 @@ import { CallEndDto } from './dto';
 export class CallsController {
   constructor(private readonly calls: CallsService) {}
 
+  @UseGuards(AgentKeyGuard)
   @Post('end')
   @HttpCode(200)
   end(@Body() dto: CallEndDto) {

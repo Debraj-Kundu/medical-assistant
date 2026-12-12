@@ -1,6 +1,7 @@
+import { AgentKeyGuard } from '../../common/agent-key.guard';
 import {
   BadRequestException, Body, Controller, Get, HttpCode, Injectable, Logger, Module, NotFoundException, OnModuleDestroy,
-  OnModuleInit, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException,
+  OnModuleInit, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException, UseGuards,
 } from '@nestjs/common';
 import { browserJoin, dispatchAgent, phoneEnabled, toE164 } from '../../common/livekit';
 import { randomUUID } from 'crypto';
@@ -220,6 +221,7 @@ export class FollowupsController {
     return this.followups.notify(body);
   }
 
+  @UseGuards(AgentKeyGuard)
   @Post(':id/attempt')
   @HttpCode(200)
   attempt(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>) {

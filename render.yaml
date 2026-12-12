@@ -48,6 +48,8 @@ services:
     startCommand: cd api && node dist/main.js
     healthCheckPath: /health
     envVars:
+      - key: AGENT_API_KEY
+        sync: false
       - key: LIVEKIT_AGENT_NAME
         value: "veda"
       - key: LIVEKIT_URL
@@ -96,6 +98,8 @@ services:
     dockerfilePath: ./live_analysis/Dockerfile
     dockerContext: .
     envVars:
+      - key: AGENT_API_KEY
+        sync: false
       - key: SIP_OUTBOUND_TRUNK_ID
         sync: false
       - key: RECEPTION_PHONE
