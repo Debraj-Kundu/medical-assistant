@@ -11,12 +11,34 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 type Conn = { serverUrl: string; participantToken: string };
+type Ended = { seconds: number; failed?: string };
+
+const AGENT_JOIN_MS = 15_000;
+
+/** Ask for the microphone before connecting, so a blocked or missing mic gets a clear message, not a silent call. */
+async function micProblem(): Promise<string | null> {
+  if (!navigator.mediaDevices?.getUserMedia) return 'This browser cannot use a microphone here. Open the page over https or on localhost.';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return null;
+  } catch (e) {
+    const name = (e as DOMException).name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone is blocked. Click the lock icon in the address bar, allow the microphone, then try again.';
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone found. Plug one in or check your sound settings.';
+    if (name === 'NotReadableError') return 'Another app is using the microphone. Close it and try again.';
+    return 'Could not open the microphone. Check your browser settings and try again.';
+  }
+}
 
 export default function VoiceWidget() {
   const [open, setOpen] = useState(false);
   const [missing, setMissing] = useState<string[] | null>(null);
   const [conn, setConn] = useState<Conn | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ended, setEnded] = useState<Ended | null>(null);
+  const startedAt = useRef(0);
 
   // Any page can open the widget: window.dispatchEvent(new Event('veda:open')).
   useEffect(() => {
@@ -33,11 +55,27 @@ export default function VoiceWidget() {
 
   const start = async () => {
     setError(null);
-    const r = await fetch('/api/token', { cache: 'no-store' });
-    const body = await r.json().catch(() => ({}));
-    if (r.status === 503) return setMissing(body.missing);
-    if (!r.ok) return setError('Could not start the call.');
-    setConn(body);
+    setEnded(null);
+    setBusy(true);
+    try {
+      const mic = await micProblem();
+      if (mic) return setError(mic);
+      const r = await fetch('/api/token', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+      const body = await r.json().catch(() => ({}));
+      if (r.status === 503) return setMissing(body.missing);
+      if (!r.ok) return setError('Could not start the call. Please try again in a moment.');
+      startedAt.current = Date.now();
+      setConn(body);
+    } catch (e) {
+      setError((e as Error).name === 'TimeoutError' ? 'The server is taking too long to answer. Check your internet and try again.' : 'Could not reach the server. Check your internet and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finish = (failed?: string) => {
+    setConn(null);
+    setEnded({ seconds: Math.round((Date.now() - startedAt.current) / 1000), failed });
   };
 
   const disabled = !!missing?.length;
@@ -56,16 +94,29 @@ export default function VoiceWidget() {
               Voice disabled: keys not set ({missing!.join(', ')}). Add them to <code>.env</code> and restart.
             </p>
           ) : conn ? (
-            <LiveKitRoom serverUrl={conn.serverUrl} token={conn.participantToken} connect audio onDisconnected={() => setConn(null)}
-              onError={(e) => setError(e.message)} className="flex min-h-0 flex-1 flex-col">
-              <CallPanel onEnd={() => setConn(null)} />
+            <LiveKitRoom serverUrl={conn.serverUrl} token={conn.participantToken} connect audio onDisconnected={() => finish()}
+              onError={() => finish('The connection dropped. Please start the call again.')}
+              onMediaDeviceFailure={() => finish('The microphone stopped working. Check it and start the call again.')}
+              className="flex min-h-0 flex-1 flex-col">
+              <CallPanel onEnd={() => finish()} onFail={finish} />
               <RoomAudioRenderer />
             </LiveKitRoom>
+          ) : ended ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+              <span className={`grid h-14 w-14 place-items-center rounded-full text-2xl ${ended.failed ? 'bg-destructive/10 text-destructive' : 'bg-accent/60 text-forest'}`}>{ended.failed ? '!' : '✓'}</span>
+              <div>
+                <p className="font-semibold">{ended.failed ? 'The call could not continue' : 'Call ended'}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {ended.failed ?? `${Math.floor(ended.seconds / 60)}m ${String(ended.seconds % 60).padStart(2, '0')}s · Veda has passed your details to the hospital team. They will call you if anything is needed.`}
+                </p>
+              </div>
+              <button onClick={start} disabled={busy} className="btn">{busy ? 'Connecting…' : ended.failed ? 'Try again' : 'Start a new call'}</button>
+            </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
               <p className="text-sm text-muted-foreground">Book an appointment, ask about test prices, timings or jobs. Speak in English, Hindi or Hinglish.</p>
-              <button onClick={start} className="btn px-6 py-3">Start call</button>
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              <button onClick={start} disabled={busy} className="btn px-6 py-3">{busy ? 'Connecting…' : 'Start call'}</button>
+              {error && <p role="alert" className="rounded-xl bg-destructive/5 px-3 py-2 text-sm text-[#a8201a]">{error}</p>}
             </div>
           )}
         </div>
@@ -81,8 +132,18 @@ export default function VoiceWidget() {
   );
 }
 
-export function CallPanel({ onEnd }: { onEnd: () => void }) {
-  const { state, audioTrack } = useVoiceAssistant();
+export function CallPanel({ onEnd, onFail }: { onEnd: () => void; onFail?: (msg: string) => void }) {
+  const { state, audioTrack, agent } = useVoiceAssistant();
+
+  // If Veda never joins (agent down or busy), say so instead of leaving the caller in a silent room.
+  const fail = useRef(onFail);
+  fail.current = onFail;
+  const joined = !!agent;
+  useEffect(() => {
+    if (joined || !fail.current) return;
+    const t = setTimeout(() => fail.current?.("Veda didn't join the call. Please try again in a minute."), AGENT_JOIN_MS);
+    return () => clearTimeout(t);
+  }, [joined]);
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
   const lines = useTranscriptions();
   const end = useRef<HTMLDivElement>(null);
@@ -95,7 +156,7 @@ export function CallPanel({ onEnd }: { onEnd: () => void }) {
     <>
       <div className="flex h-24 items-center justify-center gap-3 border-b border-border [--lk-fg:var(--color-primary)] [--lk-va-bg:var(--color-muted)]">
         <BarVisualizer state={state} trackRef={audioTrack} barCount={7} className="h-14 w-40 [&>span]:rounded-full [&>span]:bg-primary/20 [&>span[data-lk-highlighted=true]]:bg-primary" />
-        <span className="w-20 text-xs text-muted-foreground capitalize">{state}</span>
+        <span className="w-20 text-xs text-muted-foreground capitalize">{agent ? state : 'Waiting for Veda…'}</span>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
         {lines.map((l) => {
