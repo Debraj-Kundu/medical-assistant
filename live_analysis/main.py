@@ -24,6 +24,9 @@ RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPA
 SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
 IST = timezone(timedelta(hours=5, minutes=30))
 
+# Render (and most hosts) tell a web service which port to bind through $PORT. 8081 is the local default.
+HEALTH_PORT = int(os.getenv("PORT", "8081"))
+
 log = logging.getLogger("live_analysis")
 
 
@@ -40,7 +43,7 @@ def idle_forever(missing: list[str]) -> None:
         def log_message(self, *args):
             pass
 
-    HTTPServer(("0.0.0.0", 8081), Health).serve_forever()
+    HTTPServer(("0.0.0.0", HEALTH_PORT), Health).serve_forever()
 
 
 async def load_knowledge_base() -> str:
@@ -91,6 +94,11 @@ async def start_recording(ctx: JobContext) -> str | None:
     return f"{os.environ['SUPABASE_URL'].rstrip('/')}/storage/v1/object/public/{bucket}/{path}"
 
 
+# The API may be asleep (Render free tier wakes in about a minute), so keep trying for a while before giving up.
+# POST /v1/calls/end is idempotent per room_name, so a retry after a timeout cannot create a duplicate call.
+POST_RETRY_DELAYS = [3, 6, 10, 15, 15, 15, 15, 15]
+
+
 async def post_call(payload: dict) -> None:
     for attempt in range(3):
         if await backend.post("/v1/calls/end", payload, timeout=10) is not None:
@@ -122,7 +130,23 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-server = AgentServer(setup_fnc=prewarm)
+# No warm idle process: a second copy of the VAD model would push the 512 MB free instance out of memory.
+# The job process starts when a call arrives. Long shutdown window: the call is posted to the API
+# during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
+# Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
+# load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
+# One instance serves one caller at a time on the free tier, so refusing work by load does not help.
+# THREAD: run each call in a thread of this process instead of a separate process. A separate process loads the
+# whole voice stack again (about 150 MB each, plus helpers), which was pushing the 512 MB free instance over its limit.
+server = AgentServer(
+    setup_fnc=prewarm,
+    job_executor_type=JobExecutorType.THREAD,
+    num_idle_processes=0,
+    port=HEALTH_PORT,
+    shutdown_process_timeout=180.0,
+    initialize_process_timeout=60.0,
+    load_threshold=float("inf"),
+)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)

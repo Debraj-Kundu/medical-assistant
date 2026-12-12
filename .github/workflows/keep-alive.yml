@@ -1,0 +1,30 @@
+# Keeps the free-tier voice agent on Render awake. Render puts free web services to sleep after 15 minutes
+# without inbound HTTP, and a sleeping agent cannot take calls.
+#
+# Switch it on or off WITHOUT a code change or redeploy:
+#   GitHub repo -> Settings -> Secrets and variables -> Actions -> Variables
+#     KEEP_ALIVE = true        pings every 5 minutes
+#     KEEP_ALIVE = false       (or delete it) stops pinging, so the agent sleeps and uses no free instance hours
+#     AGENT_URL  = https://<your-veda-agent>.onrender.com
+#
+# GitHub can delay scheduled runs by several minutes. Before a live demo, open AGENT_URL once, or turn this on
+# 15 minutes ahead. Render's free plan has 750 instance hours a month: an agent kept awake all month uses ~720.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: ${{ vars.KEEP_ALIVE == 'true' && vars.AGENT_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the agent
+        env:
+          AGENT_URL: ${{ vars.AGENT_URL }}
+        run: |
+          # A sleeping service needs about a minute to answer, so allow for that.
+          curl --silent --show-error --fail --location --max-time 150 --retry 2 --retry-delay 10 --retry-all-errors "$AGENT_URL/" || echo "agent did not answer (it may be starting up)"

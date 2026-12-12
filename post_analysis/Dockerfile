@@ -5,4 +5,8 @@ WORKDIR /app/post_analysis
 COPY post_analysis/pyproject.toml post_analysis/uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY post_analysis/ ./
-CMD [".venv/bin/python", "worker.py"]
+# Render free tier has no background workers, so it runs server.py (HTTP front for the worker).
+# docker compose overrides this with `command: [".venv/bin/python", "worker.py"]`.
+ENV PORT=8080
+EXPOSE 8080
+CMD [".venv/bin/python", "server.py"]

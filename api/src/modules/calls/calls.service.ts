@@ -53,6 +53,7 @@ export class CallsService {
       data: { analysis_status: 'pending', attempts: 0, analysis_error: null, locked_at: null },
     });
     if (!count) throw new ConflictException('only a failed analysis can be retried');
+    this.analysis.kick();
     return { ok: true };
   }
 }

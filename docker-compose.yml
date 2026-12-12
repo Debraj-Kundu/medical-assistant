@@ -55,6 +55,7 @@ services:
     environment:
       <<: *livekit
       LIVEKIT_AGENT_NAME: veda
+      DEMO_VIDEO_URL: ${DEMO_VIDEO_URL:-https://www.youtube.com/watch?v=PIqTsxMisb0}
     ports:
       - "3000:3000"
     depends_on:
@@ -86,6 +87,7 @@ services:
     build:
       context: .
       dockerfile: post_analysis/Dockerfile
+    command: [".venv/bin/python", "worker.py"]
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://veda:veda@postgres:5432/veda}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

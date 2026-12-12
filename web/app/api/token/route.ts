@@ -7,9 +7,21 @@ const LANGS = ['en', 'hi', 'bn', 'ta', 'te', 'gu', 'kn', 'ml', 'mr', 'pa', 'od']
 
 const REQUIRED = ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'OPENAI_API_KEY', 'SARVAM_API_KEY'];
 
+// On Render's free tier the voice agent sleeps when nobody pings it. The widget calls this route when the page
+// opens (?probe), so a visit also wakes the agent (about a minute) before the caller presses the mic.
+// AGENT_URL is optional: unset means the agent is always on (docker compose, paid plans).
+let lastWake = 0;
+function wakeAgent() {
+  const url = process.env.AGENT_URL;
+  if (!url || Date.now() - lastWake < 60_000) return;
+  lastWake = Date.now();
+  fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(120_000) }).catch(() => {});
+}
+
 export async function GET(req: Request) {
   const missing = REQUIRED.filter((k) => !process.env[k]);
   if (missing.length) return NextResponse.json({ error: 'keys_not_set', missing }, { status: 503 });
+  wakeAgent();
   if (new URL(req.url).searchParams.has('probe')) return NextResponse.json({ ok: true });
 
   const params = new URL(req.url).searchParams;
