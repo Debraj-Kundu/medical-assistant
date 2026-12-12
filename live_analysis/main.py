@@ -32,7 +32,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
 # voice (sonic-3 voices speak any of their languages).
 CARTESIA_VOICES = {
-    "en": "86faee7e-bf54-4293-bd90-076138544609",
+    "en": "e8aaa870-e1f8-4846-92df-8cdbc75d9ba6",  # Pallavi - Diagnostics Desk (Indian voice, built for hospital bookings)
     "hi": "e6b71342-48f1-4c70-a13a-d197b176ff24",
     "bn": "d23ab7c3-2d90-4e26-aab9-a06766086ef7",
     "gu": "5ef8514d-954b-4f57-a8c8-c211c0dba93a",
