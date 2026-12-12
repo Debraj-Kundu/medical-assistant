@@ -8,27 +8,37 @@ import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui
 const STATUS: Record<string, Tone> = { scheduled: 'neutral', calling: 'lime', completed: 'ok', call_later: 'warn', no_answer: 'danger', failed: 'danger' };
 const OUTCOME: Record<string, Tone> = { recovering: 'ok', not_improving: 'danger', emergency: 'danger', wrong_person: 'neutral', call_later: 'warn', incomplete: 'warn' };
 
+type Registered = {
+  enquiry_id: string; name: string | null; phone_last4: string | null; reason: string; visit: string | null;
+  booked_at: string; submitted: boolean; last_followup: { status: string; outcome: string | null; at: string } | null;
+};
+
 export default function Followups() {
   const [rows, setRows] = useState<Followup[]>([]);
-  const [form, setForm] = useState({ patient_name: '', phone: '', reason: '' });
+  const [patients, setPatients] = useState<Registered[]>([]);
+  const [q, setQ] = useState('');
   const [join, setJoin] = useState<Join | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind !== 'notice'))).catch(() => {}), []);
   useEffect(() => {
+    api<Registered[]>('/v1/followups/patients').then(setPatients).catch(() => {});
+  }, [rows.length]);
+
+  useEffect(() => {
     load();
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
   }, [load]);
 
-  const start = async (channel: 'phone' | 'browser') => {
+  const start = async (p: Registered, channel: 'phone' | 'browser') => {
     setNotice(null);
     setBusy(true);
     try {
-      const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ ...form, channel }) });
+      const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ enquiry_id: p.enquiry_id, channel }) });
       if (r.join) setJoin(r.join);
-      else setNotice({ ok: true, text: `Veda is calling ${form.patient_name || 'the patient'} now.` });
+      else setNotice({ ok: true, text: `Veda is calling ${p.name || 'the patient'} now.` });
       load();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
@@ -55,26 +65,29 @@ export default function Followups() {
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_400px]">
-          <Card title="New follow-up" action={<span className="text-xs text-muted-foreground">Or use “Follow-up call” on any submitted enquiry</span>}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm">
-                <span className="text-xs font-medium text-muted-foreground">Patient name</span>
-                <input className="mt-1" placeholder="e.g. Priya Nair" value={form.patient_name} onChange={(e) => setForm({ ...form, patient_name: e.target.value })} maxLength={100} />
-              </label>
-              <label className="text-sm">
-                <span className="text-xs font-medium text-muted-foreground">Mobile number</span>
-                <input className="mt-1" placeholder="+91 …" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={16} />
-              </label>
-              <label className="text-sm sm:col-span-2">
-                <span className="text-xs font-medium text-muted-foreground">The visit was for</span>
-                <input className="mt-1" placeholder="e.g. knee pain, Orthopaedics" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={300} />
-              </label>
-            </div>
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              <button disabled={busy} onClick={() => start('phone')} className="btn"><Icon name="phone" /> Call the patient</button>
-              <button disabled={busy} onClick={() => start('browser')} className="btn-ghost"><Icon name="mic" /> Test in browser</button>
-              <span className="text-xs text-muted-foreground">In the browser test, you play the patient.</span>
-            </div>
+          <Card title="Start a follow-up" action={<span className="text-xs text-muted-foreground">Patients who booked through Veda</span>}>
+            <input placeholder="Search by name or visit" value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} />
+            <ul className="mt-3 max-h-[340px] divide-y divide-border overflow-y-auto">
+              {patients
+                .filter((p) => `${p.name ?? ''} ${p.reason}`.toLowerCase().includes(q.trim().toLowerCase()))
+                .map((p) => (
+                  <li key={p.enquiry_id} className="flex items-center gap-3 py-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent/60 text-xs font-bold text-forest">
+                      {(p.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{p.name || 'Name not given'}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
+                      </p>
+                    </div>
+                    {p.last_followup && <Pill tone={OUTCOME[p.last_followup.outcome ?? ''] ?? STATUS[p.last_followup.status] ?? 'neutral'}>{label(p.last_followup.outcome ?? p.last_followup.status)}</Pill>}
+                    <button disabled={busy || !p.phone_last4} onClick={() => start(p, 'phone')} className="btn btn-sm" title={p.phone_last4 ? 'Veda calls the patient now' : 'No mobile number on file'}><Icon name="phone" /> Call</button>
+                    <button disabled={busy} onClick={() => start(p, 'browser')} className="btn-ghost btn-sm" title="Test in the browser: you play the patient"><Icon name="mic" /> Test</button>
+                  </li>
+                ))}
+            </ul>
+            {!patients.length && <p className="py-6 text-center text-sm text-muted-foreground">No patients yet. Anyone who books an appointment with Veda appears here.</p>}
             {notice && <p className={`mt-4 rounded-xl p-3 text-sm ${notice.ok ? 'bg-ok/5 text-ok' : 'bg-destructive/5 text-destructive'}`}>{notice.text}</p>}
           </Card>
           {join ? <RoomCall join={join} onEnd={() => { setJoin(null); setTimeout(load, 1500); }} className="h-[400px]" /> : (
@@ -100,7 +113,7 @@ export default function Followups() {
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {rest.map((f) => <FollowupCard key={f.id} f={f} />)}
         </div>
-        {!rows.length && <Empty icon={<Icon name="phone" />} title="No follow-ups yet">Start one above, or from a submitted enquiry.</Empty>}
+        {!rows.length && <Empty icon={<Icon name="phone" />} title="No follow-ups yet">Pick a patient above and press Call.</Empty>}
       </div>
     </div>
   );

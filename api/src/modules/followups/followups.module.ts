@@ -13,6 +13,8 @@ const RETRY_MINUTES = Number(process.env.FOLLOWUP_RETRY_MINUTES || 2);
 
 export type FollowupResult = { outcome?: string; summary?: string; needs_attention?: boolean } | null;
 
+const label = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
 @Injectable()
 export class FollowupsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Followups');
@@ -39,7 +41,9 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     let phone: string | null = body.phone ?? null;
     let reason: string | null = body.reason ?? null;
     let source_call_id: string | null = null;
-    if (body.enquiry_id) {
+    // Follow-ups are for registered patients only: started from one of their appointment enquiries.
+    if (!body.enquiry_id) throw new BadRequestException({ message: 'Pick a registered patient to follow up' });
+    {
       const e = await this.prisma.enquiry.findUnique({ where: { id: String(body.enquiry_id) }, include: { call: true } });
       if (!e) throw new NotFoundException('enquiry not found');
       const p = (e.call.patient_details ?? e.call.ai_patient_details ?? {}) as Json;
@@ -77,6 +81,41 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Patients who booked with this doctor, service or department on earlier calls (name + mobile), for the notice list. */
+  /**
+   * Patients a follow-up can be started for: everyone who booked, moved or cancelled an appointment through Veda,
+   * newest visit per mobile number. The screen gets only the last 4 digits; the call is started by enquiry_id.
+   */
+  async patients() {
+    const rows = await this.prisma.enquiry.findMany({
+      where: { category: { in: ['book_appointment', 'reschedule_appointment', 'cancel_appointment'] } },
+      orderBy: { created_at: 'desc' }, take: 300, include: { call: true },
+    });
+    const last = await this.prisma.followup.findMany({
+      where: { kind: { not: 'notice' }, enquiry_id: { in: rows.map((e) => e.id) } },
+      orderBy: { created_at: 'desc' }, select: { enquiry_id: true, status: true, outcome: true, created_at: true },
+    });
+    const out = new Map<string, Json>();
+    for (const e of rows) {
+      const p = (e.call.patient_details ?? e.call.ai_patient_details ?? {}) as Json;
+      const d = ((e.final_payload ?? e.ai_payload) as Json)?.category_details ?? {};
+      const phone = toE164(p.mobile_number ?? e.call.caller_phone ?? '');
+      const key = phone ?? `browser-${e.call_id}`;
+      if (out.has(key)) continue;
+      const f = last.find((x) => x.enquiry_id === e.id);
+      out.set(key, {
+        enquiry_id: e.id,
+        name: p.full_name ?? null,
+        phone_last4: phone ? phone.slice(-4) : null,
+        reason: [d.symptoms, d.department_or_doctor].filter(Boolean).join(', ') || label(e.category),
+        visit: d.preferred_date ?? d.new_preferred_date ?? d.existing_date ?? null,
+        booked_at: e.created_at,
+        submitted: e.status === 'submitted',
+        last_followup: f ? { status: f.status, outcome: f.outcome, at: f.created_at } : null,
+      });
+    }
+    return [...out.values()].slice(0, 60);
+  }
+
   async opdPatients(doctor: string) {
     const term = doctor.trim().toLowerCase();
     if (term.length < 2) return [];
@@ -208,6 +247,11 @@ export class FollowupsController {
   @HttpCode(200)
   create(@Body() body: Record<string, unknown>) {
     return this.followups.create(body);
+  }
+
+  @Get('patients')
+  patients() {
+    return this.followups.patients();
   }
 
   @Get('opd-patients')

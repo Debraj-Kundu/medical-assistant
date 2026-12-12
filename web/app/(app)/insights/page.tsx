@@ -25,7 +25,7 @@ export default function InsightsPage() {
   const [kb, setKb] = useState<Entry[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('operations');
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('overview');
   const [range, setRange] = useState<Range>('30d');
 
   const load = useCallback(async () => {
