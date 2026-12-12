@@ -132,10 +132,10 @@ def returning_greeting(r: dict, bot: str, hospital: str) -> str:
     name = f" {p['full_name'].split()[0]}" if self_call and p.get("full_name") else ""
     nth = ORDINAL.get(r.get("calls_this_week", 1) + 1, "another")
     issue = r.get("issue")
-    if issue and not self_call and p.get("full_name"):
-        about = f"about {p['full_name'].split()[0]}'s {issue} again"
-    else:
-        about = f"about the {issue} again" if issue else "about the same thing as last time"
+    # issue is a ready phrase from the API: "your knee pain", "the staff nurse job".
+    if issue and not self_call and p.get("full_name") and issue.startswith("your "):
+        issue = f"{p['full_name'].split()[0]}'s {issue[5:]}"
+    about = f"about {issue} again" if issue else "about the same thing as last time"
     return (f"Namaste{name}! Good to hear from you again, this is {bot} from {hospital}. "
             f"This is your {nth} call this week. Are you calling {about}, or is it something else?")
 

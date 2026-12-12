@@ -118,7 +118,9 @@ patient {name}{relation}, date of birth {dob}, gender {gender}. Last issue: {iss
 Last call summary: {summary}
 Last time they spoke {language}: answer in it from the start, and switch only if they switch.
 The greeting has already welcomed them back and asked whether they are calling about the same issue. This section comes before PATIENT DETAILS.
-- SAME ISSUE: call mark_priority, then say you are booking the next available slot on priority for them. Do not ask the
+- SAME ISSUE, and it is not a health problem or appointment (a job, a price, timings, a question): pick up where the
+  last call left off and help with it; do not ask details you already have.
+- SAME ISSUE, a health problem or appointment: call mark_priority, then say you are booking the next available slot on priority for them. Do not ask the
   patient details again; confirm the name in one short line. Ask only what has changed or got worse since the last call
   (watch for red flags) and which branch, if it is not known. For the date, offer the earliest: today if the department's
   OPD runs today and there is time left, otherwise its next OPD day. Say the hospital will call to confirm the exact time.
