@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { last10 } from '../../common/livekit';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FollowupsService } from '../followups/followups.module';
 import { AnalysisTrigger } from './analysis.trigger';
@@ -42,6 +43,46 @@ export class CallsService {
     if (kind === 'intake' || kind === 'callback') this.analysis.kick();
     if (dto.followup_id) await this.followups.complete(dto.followup_id, dto.followup_result ?? null, !!dto.is_urgent, dto.red_flag_reason ?? null);
     return call;
+  }
+
+  /**
+   * Caller ID for the voice agent: this number's intake calls in the last 7 days, with the latest one's patient and
+   * issue, so Veda can greet a returning caller by name and ask if it is the same problem.
+   */
+  async recent(phoneRaw: string) {
+    const phone = last10(phoneRaw);
+    if (phone.length !== 10) return { calls_this_week: 0 };
+    const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    const calls = (
+      await this.prisma.call.findMany({
+        where: { created_at: { gte: since }, caller_phone: { not: null }, kind: { in: ['intake', 'callback'] } },
+        orderBy: { created_at: 'desc' },
+        select: { created_at: true, caller_phone: true, summary: true, patient_details: true, ai_patient_details: true, live_details: true, enquiries: { select: { enquiry_type: true, ai_payload: true, final_payload: true } } },
+      })
+    ).filter((c) => last10(c.caller_phone) === phone);
+    if (!calls.length) return { calls_this_week: 0 };
+    const c = calls[0];
+    const live = (c.live_details ?? {}) as Record<string, any>;
+    const patient = { ...live, ...((c.ai_patient_details ?? {}) as Record<string, any>), ...((c.patient_details ?? {}) as Record<string, any>) };
+    const booking = c.enquiries
+      .map((e) => ((e.final_payload ?? e.ai_payload) as Record<string, any>)?.category_details ?? {})
+      .find((d) => d.symptoms || d.department_or_doctor) ?? {};
+    const pick = (...v: unknown[]) => v.find((x) => typeof x === 'string' && x.trim()) as string | undefined;
+    return {
+      calls_this_week: calls.length,
+      last_call_at: c.created_at,
+      patient: {
+        full_name: pick(patient.full_name) ?? null,
+        date_of_birth: pick(patient.date_of_birth) ?? null,
+        gender: pick(patient.gender) ?? null,
+        is_self: typeof patient.is_self === 'boolean' ? patient.is_self : null,
+        relationship: pick(patient.relationship) ?? null,
+      },
+      issue: pick(booking.symptoms, live.symptoms, live.reason) ?? null,
+      department: pick(booking.department_or_doctor, live.department_or_doctor) ?? null,
+      enquiry_types: [...new Set(c.enquiries.map((e) => e.enquiry_type))],
+      summary: c.summary ?? null,
+    };
   }
 
   async get(id: string) {

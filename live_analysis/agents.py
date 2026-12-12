@@ -58,6 +58,8 @@ class CallState:
     followup_result: dict | None = None
     interpreter_langs: tuple[str, str] = ("en", "hi")
     agents_visited: list[str] = field(default_factory=list)
+    returning: dict = field(default_factory=dict)  # caller ID: this number's calls in the last 7 days (API /v1/calls/recent)
+    priority: str | None = None
 
     def line(self, key: str) -> str:
         return LINES.get(self.language, LINES["en"])[key] or LINES["en"][key]
@@ -79,10 +81,10 @@ def _hang_up_after_reply(ctx: RunContext) -> None:
 class CoreAgent(Agent):
     """Tools every calling agent has: the emergency path and hanging up."""
 
-    def __init__(self, state: CallState, instructions: str, chat_ctx=None) -> None:
+    def __init__(self, state: CallState, instructions: str, chat_ctx=None, tools=None) -> None:
         state.agents_visited.append(type(self).__name__)
         self.state = state
-        super().__init__(instructions=instructions, chat_ctx=chat_ctx)
+        super().__init__(instructions=instructions, chat_ctx=chat_ctx, tools=tools or [])
 
     @function_tool
     async def flag_emergency(self, ctx: RunContext, reason: str) -> None:
@@ -110,6 +112,64 @@ def trigger_emergency(session: AgentSession, state: CallState, reason: str, inte
     )
 
 
+ORDINAL = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}
+
+
+def returning_prompt(r: dict) -> str:
+    p = r.get("patient") or {}
+    relation = "" if p.get("is_self") is not False else f' (the caller\'s {p.get("relationship") or "family member"}, not the caller)'
+    return prompts.RETURNING.format(
+        calls=r.get("calls_this_week", 1), when=str(r.get("last_call_at", ""))[:10], name=p.get("full_name") or "unknown",
+        relation=relation, dob=p.get("date_of_birth") or "unknown", gender=p.get("gender") or "unknown",
+        issue=r.get("issue") or "not noted", department=r.get("department") or "not noted", summary=r.get("summary") or "none",
+    )
+
+
+def returning_greeting(r: dict, bot: str, hospital: str) -> str:
+    """'Namaste Ravi! Good to hear from you again ...' for a number that called in the last 7 days."""
+    p = r.get("patient") or {}
+    self_call = p.get("is_self") is not False
+    name = f" {p['full_name'].split()[0]}" if self_call and p.get("full_name") else ""
+    nth = ORDINAL.get(r.get("calls_this_week", 1) + 1, "another")
+    issue = r.get("issue")
+    if issue and not self_call and p.get("full_name"):
+        about = f"about {p['full_name'].split()[0]}'s {issue} again"
+    else:
+        about = f"about the {issue} again" if issue else "about the same thing as last time"
+    return (f"Namaste{name}! Good to hear from you again, this is {bot} from {hospital}. "
+            f"This is your {nth} call this week. Are you calling {about}, or is it something else?")
+
+
+def returning_tools(state: "CallState") -> list:
+    """Tools a returning caller's call gets: priority booking and reusing the details already on file."""
+
+    @function_tool
+    async def mark_priority(context: RunContext, issue: str) -> str:
+        """Call when a returning caller says they are calling again about the same issue as last time.
+
+        Args:
+            issue: The issue in a few English words, e.g. "knee pain".
+        """
+        state.priority = issue[:200]
+        if state.copilot:
+            nth = state.returning.get("calls_this_week", 1) + 1
+            state.copilot.details["notes"] = f"PRIORITY: call {nth} this week about the same issue ({state.priority}). Book the next slot."
+            state.copilot.set_flag(priority=state.priority)
+        return "Marked as priority. Tell the caller you are booking the next available slot for them on priority."
+
+    @function_tool
+    async def use_details_on_file(context: RunContext) -> str:
+        """Call when a returning caller says the new problem is for themselves, so their details need not be asked again."""
+        p = state.returning.get("patient") or {}
+        on_file = {k: p.get(k) for k in ("full_name", "date_of_birth", "gender") if p.get(k)}
+        if state.copilot:
+            state.copilot.details.update({**on_file, "is_self": True})
+            state.copilot.set_flag(details_on_file=True)
+        return f"Using the details on file ({', '.join(on_file) or 'none found'}). Now ask about the new problem."
+
+    return [mark_priority, use_details_on_file]
+
+
 class VedaAgent(CoreAgent):
     step = ""
 
@@ -119,8 +179,10 @@ class VedaAgent(CoreAgent):
             text += prompts.CALLER_LINE.format(caller_phone=state.caller_phone)
         if state.kind == "callback":
             text += prompts.CALLBACK
+        if state.returning:
+            text += returning_prompt(state.returning)
         text += "\n" + self.step + prompts.KNOWLEDGE.format(knowledge_base=state.knowledge_base)
-        super().__init__(state, text, chat_ctx)
+        super().__init__(state, text, chat_ctx, tools=returning_tools(state) if state.returning else None)
 
     async def on_enter(self) -> None:
         if len(self.state.agents_visited) > 1:

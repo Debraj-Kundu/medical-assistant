@@ -1,5 +1,5 @@
 import { AgentKeyGuard } from '../../common/agent-key.guard';
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { CallsService } from './calls.service';
 import { CallEndDto } from './dto';
 
@@ -12,6 +12,13 @@ export class CallsController {
   @HttpCode(200)
   end(@Body() dto: CallEndDto) {
     return this.calls.end(dto);
+  }
+
+  /** Agent only: has this number called in the last 7 days? (caller ID greeting) */
+  @UseGuards(AgentKeyGuard)
+  @Get('recent')
+  recent(@Query('phone') phone: string) {
+    return this.calls.recent(phone ?? '');
   }
 
   @Get(':id')

@@ -17,7 +17,8 @@ import backend
 import redflags
 import keys
 import spool
-from agents import CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, trigger_emergency
+from agents import (CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting,
+                    trigger_emergency)
 from live import LiveCopilot
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -224,6 +225,12 @@ async def entrypoint(ctx: JobContext) -> None:
         state.language = state.interpreter_langs[0]
 
     state.copilot = LiveCopilot(ctx.room.name, kind, today, state.caller_phone)
+    # Caller ID: the same number called in the last 7 days -> greet by name and ask if it is the same issue.
+    if kind in ("intake", "callback") and state.caller_phone:
+        recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone}, timeout=3) or {}
+        if recent.get("calls_this_week"):
+            state.returning = recent
+            state.copilot.set_flag(repeat_calls=recent["calls_this_week"] + 1)
     if state.followup:
         tag = "Schedule update" if state.followup.get("kind") == "notice" else "Follow-up"
         state.copilot.details.update({"full_name": state.followup.get("patient_name"), "notes": f'{tag}: {state.followup.get("reason")}'})
@@ -383,7 +390,9 @@ async def entrypoint(ctx: JobContext) -> None:
     else:
         await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
         greeting = m["greeting_message"]
-        if kind == "callback":
+        if state.returning and kind == "intake":
+            greeting = returning_greeting(state.returning, m["bot_name"], m["hospital_name"])
+        elif kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
         await session.say(greeting, allow_interruptions=False)
 
