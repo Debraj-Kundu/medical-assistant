@@ -36,6 +36,9 @@ Analyse this call.
   or the bot gave the 108 / 112 emergency message.
 - red_flag_reason: the red flag in a few words, or null.
 - unanswered_questions: every question the caller asked that the bot could not answer from its knowledge base, in English, one per item.
+- doctor_brief: only when an appointment was booked or symptoms were described, a pre-visit brief for the doctor, at most 5 short lines:
+  "Patient: <name, age or DOB, gender if known>" / "Complaint: <symptoms> for <duration>" / "Patient's words: <a short quote, translated>" /
+  "Flags: <red flags or none>" / "Asked: <questions for the doctor, or none>". No diagnosis and no advice. null otherwise.
 
 """ + _CONTEXT
 

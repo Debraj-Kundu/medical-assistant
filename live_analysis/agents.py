@@ -1,33 +1,74 @@
+import asyncio
+import logging
+import os
 from dataclasses import dataclass, field
-from datetime import date
+from typing import Literal
 
-from livekit.agents import Agent, RunContext, function_tool
+from livekit import api
+from livekit.agents import Agent, AgentSession, RunContext, function_tool, get_job_context
+from livekit.agents.llm import ChatContext, ChatMessage
 
+import backend
 import prompts
+from live import LiveCopilot
 
-TRANSFERRING = "Transferring you now."
-CONNECTED = "You have connected to Veda Medical Center."
+log = logging.getLogger("live_analysis")
+
+SIP_TRUNK_ID = os.getenv("SIP_OUTBOUND_TRUNK_ID", "")
+RECEPTION_PHONE = os.getenv("RECEPTION_PHONE", "")
+
+# Fixed lines, spoken without the LLM so they are never cut or reworded. Picked by the caller's language.
+LINES = {
+    "en": {
+        "hold": "Please stay on the line. I am connecting you to our reception team now.",
+        "no_answer": "Sorry, reception could not pick up right now. They will call you back on your number shortly. Thank you for calling.",
+        "callback": "Our reception team will call you back on your number shortly. Thank you for calling.",
+        "emergency": "",  # English uses the configured emergency_message
+    },
+    "hi": {
+        "hold": "कृपया लाइन पर बने रहिए। मैं आपको अभी हमारी रिसेप्शन टीम से जोड़ रही हूँ।",
+        "no_answer": "माफ़ कीजिए, रिसेप्शन अभी फ़ोन नहीं उठा पाया। वे जल्द ही आपके नंबर पर वापस कॉल करेंगे। कॉल करने के लिए धन्यवाद।",
+        "callback": "हमारी रिसेप्शन टीम जल्द ही आपके नंबर पर वापस कॉल करेगी। कॉल करने के लिए धन्यवाद।",
+        "emergency": "यह इमरजेंसी लगती है। कृपया अभी एम्बुलेंस के लिए 108 या 112 पर कॉल करें, या सबसे नज़दीकी इमरजेंसी विभाग जाएँ। मैं यह कॉल अभी बंद कर रही हूँ ताकि आप तुरंत मदद ले सकें।",
+    },
+}
+
+LANGUAGE_NAMES = {
+    "en": "English", "hi": "Hindi", "bn": "Bengali", "ta": "Tamil", "te": "Telugu", "gu": "Gujarati",
+    "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi", "pa": "Punjabi", "od": "Odia",
+}
 
 
 @dataclass
 class CallState:
     messages: dict[str, str]
     knowledge_base: str
+    today: str
+    room: str
+    kind: str = "intake"  # intake | callback | followup | interpreter
+    caller_phone: str | None = None
+    language: str = "en"
+    copilot: LiveCopilot | None = None
     is_urgent: bool = False
     red_flag_reason: str | None = None
     is_transferred: bool = False
     transfer_reason: str | None = None
+    live_transfer: bool = False
+    followup: dict = field(default_factory=dict)
+    followup_result: dict | None = None
+    interpreter_langs: tuple[str, str] = ("en", "hi")
     agents_visited: list[str] = field(default_factory=list)
 
+    def line(self, key: str) -> str:
+        return LINES.get(self.language, LINES["en"])[key] or LINES["en"][key]
 
-def instructions(state: CallState, step: str) -> str:
+    def emergency_text(self) -> str:
+        return LINES.get(self.language, {}).get("emergency") or self.messages["emergency_message"]
+
+
+def _shared(state: CallState) -> str:
     m = state.messages
-    return (
-        prompts.BASE_RULES.format(today=date.today().isoformat(), **m)
-        + "\n"
-        + step
-        + prompts.KNOWLEDGE.format(knowledge_base=state.knowledge_base)
-    )
+    return (prompts.IDENTITY + prompts.LANGUAGE + prompts.SCOPE + prompts.EMERGENCY).format(today=state.today, **m)
 
 
 def _hang_up_after_reply(ctx: RunContext) -> None:
@@ -35,13 +76,51 @@ def _hang_up_after_reply(ctx: RunContext) -> None:
     ctx.speech_handle.add_done_callback(lambda _: ctx.session.shutdown())
 
 
-class VedaAgent(Agent):
+class CoreAgent(Agent):
+    """Tools every calling agent has: the emergency path and hanging up."""
+
+    def __init__(self, state: CallState, instructions: str, chat_ctx=None) -> None:
+        state.agents_visited.append(type(self).__name__)
+        self.state = state
+        super().__init__(instructions=instructions, chat_ctx=chat_ctx)
+
+    @function_tool
+    async def flag_emergency(self, ctx: RunContext, reason: str) -> None:
+        """Call immediately when the caller describes any emergency red flag. Ends the call after the emergency message.
+
+        Args:
+            reason: The red flag in a few English words, e.g. "chest pain spreading to left arm".
+        """
+        trigger_emergency(ctx.session, self.state, reason, interrupt=False)
+        return None  # no model reply: the fixed emergency message is spoken instead
+
+
+def trigger_emergency(session: AgentSession, state: CallState, reason: str, interrupt: bool = True) -> None:
+    """Fixed, uninterruptible emergency message, then hang up. Used by the tool and by the keyword backstop."""
+    if state.is_urgent:
+        return
+    state.is_urgent = True
+    state.red_flag_reason = reason[:1000]
+    if state.copilot:
+        state.copilot.set_flag(urgent=True, red_flag=state.red_flag_reason)
+    if interrupt:
+        session.interrupt()
+    session.say(state.emergency_text(), allow_interruptions=False).add_done_callback(
+        lambda _: session.shutdown()
+    )
+
+
+class VedaAgent(CoreAgent):
     step = ""
 
     def __init__(self, state: CallState, chat_ctx=None) -> None:
-        state.agents_visited.append(type(self).__name__)
-        self.state = state
-        super().__init__(instructions=instructions(state, self.step), chat_ctx=chat_ctx)
+        text = _shared(state) + prompts.INTAKE_RULES
+        if state.caller_phone:
+            text += prompts.CALLER_LINE.format(caller_phone=state.caller_phone)
+        if state.kind == "callback":
+            text += prompts.CALLBACK
+        text += "\n" + self.step + prompts.KNOWLEDGE.format(knowledge_base=state.knowledge_base)
+        super().__init__(state, text, chat_ctx)
 
     async def on_enter(self) -> None:
         if len(self.state.agents_visited) > 1:
@@ -51,49 +130,108 @@ class VedaAgent(Agent):
         return cls(self.state, chat_ctx=self.chat_ctx.copy(exclude_instructions=True, exclude_function_call=True))
 
     @function_tool
-    async def flag_emergency(self, ctx: RunContext[CallState], reason: str) -> str:
-        """Call immediately when the caller describes any emergency red flag. Ends the call after the emergency message.
-
-        Args:
-            reason: The red flag in a few English words, e.g. "chest pain spreading to left arm".
-        """
-        self.state.is_urgent = True
-        self.state.red_flag_reason = reason[:1000]
-        _hang_up_after_reply(ctx)
-        return f'Say exactly this message, in the caller\'s language, and nothing else: "{self.state.messages["emergency_message"]}"'
-
-    @function_tool
-    async def transfer_to_reception(self, ctx: RunContext[CallState], reason: str) -> None:
-        """Hand the caller to a human at reception. Say nothing yourself: the transfer lines play and the call ends.
+    async def transfer_to_reception(self, ctx: RunContext, reason: str) -> None:
+        """Hand the caller to a human at reception. Say nothing yourself: this tool speaks and connects the call.
 
         Args:
             reason: Why, in a few English words, e.g. "asked for a person about an insurance claim".
         """
-        self.state.is_transferred = True
-        self.state.transfer_reason = reason[:1000]
-        # ponytail: fixed lines and no live handoff yet; the receptionist leg comes with phone/SIP.
-        ctx.session.say(TRANSFERRING, allow_interruptions=False)
-        ctx.session.say(CONNECTED, allow_interruptions=False).add_done_callback(lambda _: ctx.session.shutdown())
-        return None  # no model reply: only the two fixed lines are spoken
+        s = self.state
+        s.is_transferred = True
+        s.transfer_reason = reason[:1000]
+        if s.copilot:
+            s.copilot.set_flag(transferred=True, transfer_reason=s.transfer_reason)
+        session = ctx.session
+        if not (SIP_TRUNK_ID and RECEPTION_PHONE):
+            session.say(s.line("callback"), allow_interruptions=False).add_done_callback(lambda _: session.shutdown())
+            return None
+        asyncio.create_task(warm_transfer(session, s))
+        return None
 
     @function_tool
-    async def end_call(self, ctx: RunContext[CallState]) -> str:
+    async def end_call(self, ctx: RunContext) -> str:
         """End the call once the caller has nothing else. Do not say goodbye before calling this."""
         _hang_up_after_reply(ctx)
         m = self.state.messages
         return f'Say exactly this, in the caller\'s language, and nothing else: "{m["submission_message"]} {m["closing_message"]}"'
+
+    @function_tool
+    async def lookup_patient(self, ctx: RunContext, mobile_number: str, date_of_birth: str) -> str:
+        """Look up a returning patient's Veda record. Needs both the mobile number and the patient's date of birth.
+
+        Args:
+            mobile_number: The mobile number as digits.
+            date_of_birth: The patient's date of birth as YYYY-MM-DD.
+        """
+        r = await backend.get("/v1/patients/verify", {"mobile": mobile_number, "dob": date_of_birth})
+        if not r or not r.get("verified"):
+            return "No verified record: treat this as a new patient and do not mention any past visit."
+        visits = "; ".join(f'{v["date"]}: {v["what"]}' for v in r.get("visits", [])[:3]) or "no earlier visits on record"
+        if self.state.copilot:
+            self.state.copilot.set_flag(returning_patient=r.get("full_name") or True)
+        return f'Verified returning patient {r.get("full_name")}. Recent visits: {visits}.'
+
+    @function_tool
+    async def share_records(self, ctx: RunContext, hospital_name: str, mobile_number: str) -> str:
+        """Record the caller's spoken consent to share their Veda records with another hospital or doctor.
+        Call only after the caller clearly said yes to sharing with that hospital.
+
+        Args:
+            hospital_name: The hospital or doctor the caller wants the records shared with.
+            mobile_number: The patient's mobile number as digits.
+        """
+        r = await backend.post("/v1/patients/consent", {
+            "mobile": mobile_number, "hospital": hospital_name, "via": "voice", "call_room": self.state.room,
+            "full_name": (self.state.copilot.details.get("full_name") if self.state.copilot else None),
+        })
+        if not r or not r.get("ok"):
+            return "Consent could not be saved. Tell the caller the hospital team will help with sharing on the call-back."
+        if self.state.copilot:
+            self.state.copilot.set_flag(consent_to=hospital_name)
+        return f"Consent saved. Tell the caller their records can now be seen by {hospital_name}, and they can withdraw it any time."
+
+
+async def warm_transfer(session: AgentSession, s: CallState) -> None:
+    """Dial reception into this room, brief them aloud, then leave the caller and reception talking."""
+    await session.say(s.line("hold"), allow_interruptions=False)
+    ctx = get_job_context()
+    try:
+        await ctx.api.sip.create_sip_participant(api.CreateSIPParticipantRequest(
+            room_name=ctx.room.name,
+            sip_trunk_id=SIP_TRUNK_ID,
+            sip_call_to=RECEPTION_PHONE,
+            participant_identity="reception",
+            participant_name="Reception",
+            play_dialtone=True,
+            wait_until_answered=True,
+        ))
+    except Exception as e:
+        log.warning("warm transfer failed: %s", e)
+        await session.say(s.line("no_answer"), allow_interruptions=False)
+        session.shutdown()
+        return
+    d = s.copilot.details if s.copilot else {}
+    who = d.get("full_name") or "a caller"
+    mobile = f', mobile {" ".join(d["mobile_number"])}' if d.get("mobile_number") else ""
+    await session.say(
+        f"Hello, this is {s.messages['bot_name']} from {s.messages['hospital_name']}. "
+        f"I have {who} on the line{mobile}, about {s.transfer_reason}. Connecting you now.",
+        allow_interruptions=False,
+    )
+    s.live_transfer = True
+    session.shutdown()
 
 
 class IntakeAgent(VedaAgent):
     step = prompts.INTAKE
 
     @function_tool
-    async def transfer_to_medical(self, ctx: RunContext[CallState]):
+    async def transfer_to_medical(self, ctx: RunContext):
         """Hand over to book a new doctor appointment."""
         return self._handoff(MedicalAgent)
 
     @function_tool
-    async def transfer_to_admin(self, ctx: RunContext[CallState]):
+    async def transfer_to_admin(self, ctx: RunContext):
         """Hand over for reschedule, cancel, test prices, timings, jobs or other hospital questions."""
         return self._handoff(AdminAgent)
 
@@ -102,7 +240,7 @@ class MedicalAgent(VedaAgent):
     step = prompts.MEDICAL
 
     @function_tool
-    async def transfer_to_admin(self, ctx: RunContext[CallState]):
+    async def transfer_to_admin(self, ctx: RunContext):
         """Hand over for reschedule, cancel, test prices, timings, jobs or other hospital questions."""
         return self._handoff(AdminAgent)
 
@@ -111,6 +249,108 @@ class AdminAgent(VedaAgent):
     step = prompts.ADMIN
 
     @function_tool
-    async def transfer_to_medical(self, ctx: RunContext[CallState]):
+    async def transfer_to_medical(self, ctx: RunContext):
         """Hand over to book a new doctor appointment."""
         return self._handoff(MedicalAgent)
+
+
+class FollowUpAgent(CoreAgent):
+    """Calls a patient after their visit: how are they, are they taking the medicines, any red flags."""
+
+    def __init__(self, state: CallState) -> None:
+        f = state.followup
+        text = _shared(state) + prompts.FOLLOWUP.format(
+            patient_name=f.get("patient_name") or "the patient", reason=f.get("reason") or "their recent visit"
+        )
+        super().__init__(state, text)
+
+    @function_tool
+    async def record_followup(
+        self,
+        ctx: RunContext,
+        outcome: Literal["recovering", "not_improving", "wrong_person", "call_later"],
+        summary: str,
+        wants_doctor_callback: bool,
+    ) -> str:
+        """Save the result of this follow-up call. Call once, before end_call.
+
+        Args:
+            outcome: recovering, not_improving, wrong_person or call_later.
+            summary: Two short English sentences: how the patient is, medicines, any questions for the doctor, or when to call back.
+            wants_doctor_callback: True if the patient is worse, not improving, or wants the hospital to arrange a review.
+        """
+        self.state.followup_result = {
+            "outcome": outcome,
+            "summary": summary[:1000],
+            "needs_attention": wants_doctor_callback or outcome == "not_improving",
+        }
+        if self.state.copilot:
+            self.state.copilot.set_flag(followup_outcome=outcome)
+        return "Saved. Now call end_call."
+
+    @function_tool
+    async def end_call(self, ctx: RunContext) -> str:
+        """End the follow-up call. Do not say goodbye before calling this."""
+        _hang_up_after_reply(ctx)
+        return f'Say exactly this, in the caller\'s language, and nothing else: "{self.state.messages["closing_message"]}"'
+
+
+class ScheduleNoticeAgent(CoreAgent):
+    """Tells a booked patient the doctor or service is late, not available, or the timing changed, and records what they want."""
+
+    def __init__(self, state: CallState) -> None:
+        f = state.followup
+        n = f.get("notice") or {}
+        text = _shared(state) + prompts.SCHEDULE_NOTICE.format(
+            patient_name=f.get("patient_name") or "the patient", doctor=n.get("doctor") or "the doctor",
+            update=n.get("update") or f.get("reason") or "", note=n.get("note") or "", ask=n.get("ask") or "",
+        )
+        super().__init__(state, text)
+
+    @function_tool
+    async def record_notice(
+        self,
+        ctx: RunContext,
+        outcome: Literal["will_come", "reschedule", "cancel", "wrong_person", "call_later"],
+        summary: str,
+    ) -> str:
+        """Save what the patient decided after hearing the schedule update. Call once, before end_call.
+
+        Args:
+            outcome: will_come, reschedule, cancel, wrong_person or call_later.
+            summary: One or two short English sentences: what they decided, and the day and time they prefer if they want to move.
+        """
+        self.state.followup_result = {
+            "outcome": outcome,
+            "summary": summary[:1000],
+            "needs_attention": outcome == "reschedule",
+        }
+        if self.state.copilot:
+            self.state.copilot.set_flag(followup_outcome=outcome)
+        return "Saved. Now call end_call."
+
+    @function_tool
+    async def end_call(self, ctx: RunContext) -> str:
+        """End the call. Do not say goodbye before calling this."""
+        _hang_up_after_reply(ctx)
+        return f'Say exactly this, in the caller\'s language, and nothing else: "{self.state.messages["closing_message"]}"'
+
+
+class InterpreterAgent(Agent):
+    """Translates every turn into the other party's language. No tools, no scope rules: it only interprets."""
+
+    def __init__(self, state: CallState) -> None:
+        self.state = state
+        a, b = state.interpreter_langs
+        super().__init__(instructions=prompts.INTERPRETER.format(
+            bot_name=state.messages["bot_name"], hospital_name=state.messages["hospital_name"],
+            lang_a=LANGUAGE_NAMES.get(a, a), lang_b=LANGUAGE_NAMES.get(b, b),
+        ))
+
+    def target(self) -> str:
+        a, b = self.state.interpreter_langs
+        return b if self.state.language == a else a
+
+    async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
+        t = self.target()
+        turn_ctx.add_message(role="system", content=f"Translate the next message into {LANGUAGE_NAMES.get(t, t)} only.")

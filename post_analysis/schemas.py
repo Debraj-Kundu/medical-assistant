@@ -42,6 +42,7 @@ class Patient(BaseModel):
 
 class CallMeta(BaseModel):
     summary: str
+    doctor_brief: Optional[str] = Field(description="pre-visit brief for the doctor, or null when no appointment was discussed")
     is_urgent: bool
     red_flag_reason: Optional[str]
     unanswered_questions: list[str]
@@ -91,6 +92,7 @@ class EnquiryDraft(BaseModel):
 class Analysis(BaseModel):
     patient: Patient
     summary: str
+    doctor_brief: Optional[str]
     is_urgent: bool
     red_flag_reason: Optional[str]
     unanswered_questions: list[str]

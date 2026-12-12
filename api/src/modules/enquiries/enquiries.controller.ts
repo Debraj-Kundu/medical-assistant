@@ -22,4 +22,10 @@ export class EnquiriesController {
   submit(@Param('id', ParseUUIDPipe) id: string) {
     return this.enquiries.submit(id);
   }
+
+  @Post(':id/dictate')
+  @HttpCode(200)
+  dictate(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>) {
+    return this.enquiries.dictate(id, body);
+  }
 }

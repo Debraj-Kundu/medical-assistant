@@ -1,27 +1,23 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { Figtree } from 'next/font/google';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Veda Medical Hospital', description: 'Voice bot demo and enquiry inbox' };
+// Proxima Nova is an Adobe Fonts face: set NEXT_PUBLIC_TYPEKIT_ID to your kit and it loads first.
+// Figtree is the free stand-in with the same geometric shapes, used until then.
+const figtree = Figtree({ subsets: ['latin'], variable: '--font-figtree', display: 'swap' });
+const typekit = process.env.NEXT_PUBLIC_TYPEKIT_ID;
+
+export const metadata: Metadata = {
+  title: 'Veda · Voice front desk for Indian hospitals',
+  description: 'Veda answers every hospital call in English, Hindi and 9 more Indian languages, books appointments, catches emergencies and hands staff a finished enquiry.',
+  themeColor: '#0f1f10',
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="flex h-screen flex-col">
-        <header className="flex items-center gap-6 border-b border-border bg-card px-5 py-3">
-          <Link href="/" className="font-semibold text-foreground">
-            <span className="text-primary">●</span> Veda Medical Hospital
-          </Link>
-          <nav className="flex gap-4 text-sm text-muted-foreground">
-            <Link href="/" className="hover:text-foreground">Enquiries</Link>
-            <Link href="/hospital" className="hover:text-foreground">Hospital dashboard</Link>
-          </nav>
-          <Link href="/configuration" className="ml-auto rounded-md border border-border px-3 py-1.5 text-sm hover:border-primary">
-            Configuration
-          </Link>
-        </header>
-        <main className="min-h-0 flex-1">{children}</main>
-      </body>
+    <html lang="en" className={figtree.variable}>
+      <head>{typekit ? <link rel="stylesheet" href={`https://use.typekit.net/${typekit}.css`} /> : null}</head>
+      <body>{children}</body>
     </html>
   );
 }

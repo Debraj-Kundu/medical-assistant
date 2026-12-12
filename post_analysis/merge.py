@@ -22,6 +22,7 @@ def merge(patient: dict, meta: dict, categories: list[str], fills: list[dict]) -
     return {
         "patient": {k: (patient or {}).get(k) for k in PATIENT_KEYS},
         "summary": (meta or {}).get("summary", ""),
+        "doctor_brief": (meta or {}).get("doctor_brief"),
         "is_urgent": bool((meta or {}).get("is_urgent")),
         "red_flag_reason": (meta or {}).get("red_flag_reason"),
         "unanswered_questions": (meta or {}).get("unanswered_questions", []),
@@ -56,6 +57,7 @@ def finalise(draft: dict, reviewed: dict | None) -> dict:
     return {
         "patient": {k: (reviewed.get("patient") or draft["patient"]).get(k) for k in PATIENT_KEYS},
         "summary": reviewed.get("summary") or draft["summary"],
+        "doctor_brief": reviewed.get("doctor_brief") or draft.get("doctor_brief"),
         "is_urgent": is_urgent,
         "red_flag_reason": (reviewed.get("red_flag_reason") or draft["red_flag_reason"]) if is_urgent else None,
         "unanswered_questions": reviewed.get("unanswered_questions", draft["unanswered_questions"]),

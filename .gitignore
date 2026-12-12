@@ -5,3 +5,5 @@ dist/
 __pycache__/
 .env
 *.tsbuildinfo
+.taste-skill/
+.DS_Store

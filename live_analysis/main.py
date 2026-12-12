@@ -3,23 +3,26 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-import httpx
-from livekit import api
+from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, UserInputTranscribedEvent, cli
 from livekit.plugins import openai, sarvam, silero
 
-from agents import CallState, IntakeAgent
+import backend
+import redflags
+from agents import CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, trigger_emergency
+from live import LiveCopilot
 
 ROOT = Path(__file__).resolve().parent.parent
-API_URL = os.getenv("API_URL", "http://localhost:4000")
 AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "veda")
 REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_KEY", "SARVAM_API_KEY"]
 RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID",
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
+SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
+IST = timezone(timedelta(hours=5, minutes=30))
 
 log = logging.getLogger("live_analysis")
 
@@ -40,19 +43,17 @@ def idle_forever(missing: list[str]) -> None:
     HTTPServer(("0.0.0.0", 8081), Health).serve_forever()
 
 
-def load_knowledge_base() -> str:
-    return "\n\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "knowledge_base").glob("*.md")))
+async def load_knowledge_base() -> str:
+    kb = "\n\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "knowledge_base").glob("*.md")))
+    learned = await backend.get("/v1/knowledge") or []
+    if learned:
+        kb += "\n\n# Answers added by the hospital team\n" + "\n".join(f'- Q: {e["question"]}\n  A: {e["answer"]}' for e in learned)
+    return kb
 
 
 async def load_messages() -> dict[str, str]:
     messages = json.loads((ROOT / "configurations" / "messages.json").read_text(encoding="utf-8"))
-    try:
-        async with httpx.AsyncClient(timeout=3) as client:
-            r = await client.get(f"{API_URL}/v1/configuration")
-            r.raise_for_status()
-            messages.update(r.json())
-    except Exception as e:
-        log.warning("configuration api unreachable, using defaults: %s", e)
+    messages.update(await backend.get("/v1/configuration", timeout=3) or {})
     names = {"{bot_name}": messages["bot_name"], "{hospital_name}": messages["hospital_name"]}
     for key, value in messages.items():
         for placeholder, name in names.items():
@@ -91,15 +92,29 @@ async def start_recording(ctx: JobContext) -> str | None:
 
 
 async def post_call(payload: dict) -> None:
-    async with httpx.AsyncClient(timeout=10) as client:
-        for attempt in range(3):
-            try:
-                (await client.post(f"{API_URL}/v1/calls/end", json=payload)).raise_for_status()
-                return
-            except Exception as e:
-                log.warning("posting call failed (attempt %d): %s", attempt + 1, e)
-                await asyncio.sleep(2 * (attempt + 1))
+    for attempt in range(3):
+        if await backend.post("/v1/calls/end", payload, timeout=10) is not None:
+            return
+        await asyncio.sleep(2 * (attempt + 1))
     log.error("call %s lost: api unreachable", payload["room_name"])
+
+
+async def dial(ctx: JobContext, phone: str, identity: str) -> bool:
+    """Outbound call over the SIP trunk (Plivo). Returns False when nobody answers."""
+    try:
+        await ctx.api.sip.create_sip_participant(api.CreateSIPParticipantRequest(
+            room_name=ctx.room.name,
+            sip_trunk_id=SIP_TRUNK_ID,
+            sip_call_to=phone,
+            participant_identity=identity,
+            participant_name="Patient",
+            krisp_enabled=True,
+            wait_until_answered=True,
+        ))
+        return True
+    except Exception as e:
+        log.warning("outbound call to %s not answered: %s", phone[-4:].rjust(len(phone), "*"), e)
+        return False
 
 
 # Module level, not inside a function: LiveKit pickles these into its job processes.
@@ -112,33 +127,82 @@ server = AgentServer(setup_fnc=prewarm)
 
 @server.rtc_session(agent_name=AGENT_NAME)
 async def entrypoint(ctx: JobContext) -> None:
+    meta = json.loads(ctx.job.metadata or "{}")
+    kind = meta.get("mode", "intake")
     await ctx.connect()
     started = datetime.now(timezone.utc)
-    messages = await load_messages()
-    state = CallState(messages=messages, knowledge_base=load_knowledge_base())
+    today = datetime.now(IST).strftime("%A, %d %B %Y")
+    messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())
+    state = CallState(messages=messages, knowledge_base=kb, today=today, room=ctx.room.name, kind=kind,
+                      followup=meta.get("followup") or {})
+
+    # Outbound legs (missed-call callback, follow-up) dial the patient first; browser tests skip dialling.
+    phone = meta.get("phone")
+    if kind in ("callback", "followup") and phone and meta.get("channel", "phone") == "phone":
+        if not SIP_TRUNK_ID or not await dial(ctx, phone, f"patient-{ctx.room.name[-6:]}"):
+            if kind == "followup":
+                await backend.post(f'/v1/followups/{state.followup.get("id")}/attempt', {"status": "no_answer"})
+            ctx.shutdown()
+            return
+        state.caller_phone = phone
+
+    participant = await ctx.wait_for_participant()
+    if participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP and not state.caller_phone:
+        state.caller_phone = participant.attributes.get("sip.phoneNumber")
+
+    if kind == "interpreter":
+        langs = meta.get("languages") or ["en", "hi"]
+        state.interpreter_langs = (langs[0].split("-")[0], langs[1].split("-")[0])
+        state.language = state.interpreter_langs[0]
+
+    state.copilot = LiveCopilot(ctx.room.name, kind, today, state.caller_phone)
+    if state.followup:
+        tag = "Schedule update" if state.followup.get("kind") == "notice" else "Follow-up"
+        state.copilot.details.update({"full_name": state.followup.get("patient_name"), "notes": f'{tag}: {state.followup.get("reason")}'})
 
     recording_url = None
-    try:
-        recording_url = await start_recording(ctx)
-    except Exception:
-        log.exception("egress failed to start; call continues without a recording")
+    if kind != "interpreter":
+        try:
+            recording_url = await start_recording(ctx)
+        except Exception:
+            log.exception("egress failed to start; call continues without a recording")
 
     voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
         stt=sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
-        llm=openai.LLM(model="gpt-4.1", temperature=0.3),
+        llm=openai.LLM(model="gpt-4.1", temperature=0.3 if kind != "interpreter" else 0),
         tts=voice,
     )
 
     @session.on("user_input_transcribed")
-    def follow_language(event: UserInputTranscribedEvent) -> None:
-        if event.is_final and event.language:
-            language = event.language.split("-")[0]
-            if language in {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}:
+    def on_transcript(event: UserInputTranscribedEvent) -> None:
+        if not event.is_final:
+            return
+        language = (event.language or "").split("-")[0]
+        if language in SARVAM_LANGS:
+            state.language = language
+            if kind == "interpreter":
+                a, b = state.interpreter_langs
+                target = b if language == a else a
+                voice.update_options(target_language_code=f"{target}-IN")
+            else:
                 voice.update_options(target_language_code=f"{language}-IN")
+        state.copilot.add_line("user", event.transcript)
+        if kind != "interpreter":
+            hit = redflags.find(event.transcript)
+            if hit:
+                log.warning("red-flag backstop fired: %s", hit)
+                trigger_emergency(session, state, f"caller said: {hit}")
+
+    @session.on("conversation_item_added")
+    def on_item(event) -> None:
+        item = event.item
+        if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
+            state.copilot.add_line("assistant", item.text_content)
 
     async def on_shutdown() -> None:
+        live_details = await state.copilot.close()
         lines = []
         for item in session.history.items:
             if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
@@ -147,6 +211,8 @@ async def entrypoint(ctx: JobContext) -> None:
             lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
         await post_call({
             "room_name": ctx.room.name,
+            "kind": kind,
+            "caller_phone": state.caller_phone,
             "started_at": started.isoformat(),
             "ended_at": datetime.now(timezone.utc).isoformat(),
             "recording_url": recording_url,
@@ -154,8 +220,13 @@ async def entrypoint(ctx: JobContext) -> None:
             "red_flag_reason": state.red_flag_reason,
             "is_transferred": state.is_transferred,
             "transfer_reason": state.transfer_reason,
+            "live_details": live_details,
+            "followup_id": state.followup.get("id"),
+            "followup_result": state.followup_result,
             "transcript": lines,
         })
+        if state.live_transfer:
+            return  # caller and reception are still talking in this room
         try:
             await ctx.delete_room()
         except Exception as e:
@@ -164,8 +235,33 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(on_shutdown)
     session.on("close", lambda _ev: ctx.shutdown())
 
-    await session.start(agent=IntakeAgent(state), room=ctx.room, record=False)
-    await session.say(messages["greeting_message"], allow_interruptions=False)
+    m = state.messages
+    if kind == "interpreter":
+        await session.start(agent=InterpreterAgent(state), room=ctx.room, record=False)
+        await session.say(f"Namaste. I am {m['bot_name']}, your interpreter. Please speak, one person at a time.", allow_interruptions=False)
+    elif kind == "followup" and state.followup.get("kind") == "notice":
+        await session.start(agent=ScheduleNoticeAgent(state), room=ctx.room, record=False)
+        n = state.followup.get("notice") or {}
+        name = state.followup.get("patient_name") or ""
+        await session.say(
+            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, with an update about your appointment today. "
+            f"{n.get('update', '')} {n.get('ask', '')}",
+            allow_interruptions=False,
+        )
+    elif kind == "followup":
+        await session.start(agent=FollowUpAgent(state), room=ctx.room, record=False)
+        name = state.followup.get("patient_name") or ""
+        await session.say(
+            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
+            f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?",
+            allow_interruptions=False,
+        )
+    else:
+        await session.start(agent=IntakeAgent(state), room=ctx.room, record=False)
+        greeting = m["greeting_message"]
+        if kind == "callback":
+            greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
+        await session.say(greeting, allow_interruptions=False)
 
 
 if __name__ == "__main__":

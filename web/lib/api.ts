@@ -78,6 +78,10 @@ export type Call = {
   is_transferred: boolean;
   transfer_reason: string | null;
   analysis_status: 'pending' | 'processing' | 'done' | 'failed';
+  kind: string;
+  caller_phone: string | null;
+  doctor_brief: string | null;
+  live_details: Record<string, unknown> | null;
   attempts: number;
   analysis_error: string | null;
   created_at: string;
@@ -94,3 +98,18 @@ export function timeAgo(iso: string) {
 }
 
 export const label = (s: string | null | undefined) => (s ? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '—');
+
+export type Join = { serverUrl: string; roomName: string; participantToken: string };
+
+export type Followup = {
+  id: string; enquiry_id: string | null; patient_name: string | null; phone: string; reason: string; channel: string;
+  status: string; attempts: number; due_at: string; outcome: string | null; outcome_summary: string | null;
+  needs_attention: boolean; created_at: string; room_name?: string | null;
+  kind?: string; batch_id?: string | null;
+  notice?: { type: 'late' | 'absent' | 'moved'; doctor: string; department: string; delay_minutes: number | null; new_time: string | null; note: string | null; update: string; ask: string } | null;
+};
+
+export type LiveCall = {
+  room: string; kind: string; details: Record<string, any>; lines: { role: string; text: string }[];
+  flags: Record<string, any>; ended: boolean; started_at: string;
+};

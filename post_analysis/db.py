@@ -7,8 +7,8 @@ CLAIM = """
 UPDATE call SET analysis_status = 'processing', locked_at = now(), attempts = attempts + 1
 WHERE id = (
   SELECT id FROM call
-  WHERE analysis_status = 'pending'
-     OR (analysis_status = 'processing' AND locked_at < now() - interval '10 minutes')
+  WHERE kind IN ('intake', 'callback') AND (analysis_status = 'pending'
+     OR (analysis_status = 'processing' AND locked_at < now() - interval '10 minutes'))
   ORDER BY created_at
   FOR UPDATE SKIP LOCKED
   LIMIT 1)
@@ -52,11 +52,11 @@ def save(call_id: str, result: dict) -> None:
         for seq, text in result["content_en"].items():
             conn.execute("UPDATE conversation SET content_en = %s WHERE call_id = %s AND seq = %s", (text, call_id, seq))
         conn.execute(
-            """UPDATE call SET language = %s, ai_patient_details = %s, summary = %s,
+            """UPDATE call SET language = %s, ai_patient_details = %s, summary = %s, doctor_brief = %s,
                  is_urgent = is_urgent OR %s, red_flag_reason = COALESCE(red_flag_reason, %s),
                  unanswered_questions = %s, analysis_status = 'done', analysis_error = NULL, locked_at = NULL
                WHERE id = %s""",
-            (result["language"], dumps(result["patient"]), result["summary"], result["is_urgent"],
+            (result["language"], dumps(result["patient"]), result["summary"], result.get("doctor_brief"), result["is_urgent"],
              result["red_flag_reason"], dumps(result["unanswered_questions"]), call_id),
         )
         conn.execute("DELETE FROM enquiry WHERE call_id = %s AND status <> 'submitted'", (call_id,))

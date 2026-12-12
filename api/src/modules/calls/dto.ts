@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class TranscriptLineDto {
   @IsIn(['user', 'assistant'])
@@ -36,6 +36,21 @@ export class CallEndDto {
 
   @IsOptional() @IsString() @MaxLength(1000)
   transfer_reason?: string | null;
+
+  @IsOptional() @IsIn(['intake', 'callback', 'followup', 'interpreter'])
+  kind?: string;
+
+  @IsOptional() @IsString() @MaxLength(32)
+  caller_phone?: string | null;
+
+  @IsOptional() @IsObject()
+  live_details?: Record<string, unknown> | null;
+
+  @IsOptional() @IsUUID()
+  followup_id?: string | null;
+
+  @IsOptional() @IsObject()
+  followup_result?: { outcome?: string; summary?: string; needs_attention?: boolean } | null;
 
   @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => TranscriptLineDto)
   transcript: TranscriptLineDto[];
