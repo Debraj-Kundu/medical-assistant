@@ -121,7 +121,7 @@ def returning_prompt(r: dict) -> str:
     return prompts.RETURNING.format(
         calls=r.get("calls_this_week", 1), when=str(r.get("last_call_at", ""))[:10], name=p.get("full_name") or "unknown",
         relation=relation, dob=p.get("date_of_birth") or "unknown", gender=p.get("gender") or "unknown",
-        issue=r.get("issue") or "not noted", department=r.get("department") or "not noted", summary=r.get("summary") or "none",
+        issue=r.get("issue") or "not noted", language="Hinglish" if r.get("language_style") == "mixed" else LANGUAGE_NAMES.get(r.get("language") or "en", "English"), department=r.get("department") or "not noted", summary=r.get("summary") or "none",
     )
 
 

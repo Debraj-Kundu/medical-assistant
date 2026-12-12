@@ -57,7 +57,7 @@ export class CallsService {
       await this.prisma.call.findMany({
         where: { created_at: { gte: since }, caller_phone: { not: null }, kind: { in: ['intake', 'callback'] } },
         orderBy: { created_at: 'desc' },
-        select: { created_at: true, caller_phone: true, summary: true, patient_details: true, ai_patient_details: true, live_details: true, enquiries: { select: { enquiry_type: true, ai_payload: true, final_payload: true } } },
+        select: { created_at: true, caller_phone: true, summary: true, language: true, patient_details: true, ai_patient_details: true, live_details: true, enquiries: { select: { enquiry_type: true, ai_payload: true, final_payload: true } } },
       })
     ).filter((c) => last10(c.caller_phone) === phone);
     if (!calls.length) return { calls_this_week: 0 };
@@ -82,6 +82,9 @@ export class CallsService {
       department: pick(booking.department_or_doctor, live.department_or_doctor) ?? null,
       enquiry_types: [...new Set(c.enquiries.map((e) => e.enquiry_type))],
       summary: c.summary ?? null,
+      // The language Veda last spoke with them (saved at hang-up), else the analysis' label; "mixed" = Hinglish.
+      language: pick(live.spoken_language) ?? (c.language === 'mixed' ? 'hi' : c.language) ?? 'en',
+      language_style: c.language === 'mixed' ? 'mixed' : null,
     };
   }
 

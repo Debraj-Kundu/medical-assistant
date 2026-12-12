@@ -17,7 +17,7 @@ import backend
 import redflags
 import keys
 import spool
-from agents import (CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting,
+from agents import (LANGUAGE_NAMES, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting,
                     trigger_emergency)
 from live import LiveCopilot
 
@@ -230,6 +230,8 @@ async def entrypoint(ctx: JobContext) -> None:
         recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone}, timeout=3) or {}
         if recent.get("calls_this_week"):
             state.returning = recent
+            if recent.get("language") in SARVAM_LANGS:
+                state.language = recent["language"]  # start the voice in the language they used last time
             state.copilot.set_flag(repeat_calls=recent["calls_this_week"] + 1)
     if state.followup:
         tag = "Schedule update" if state.followup.get("kind") == "notice" else "Follow-up"
@@ -333,6 +335,7 @@ async def entrypoint(ctx: JobContext) -> None:
             asyncio.create_task(close())
 
     async def on_shutdown() -> None:
+        state.copilot.details["spoken_language"] = state.language  # caller ID: a repeat caller is answered in it next time
         live_details = await state.copilot.close()
         lines = []
         for item in session.history.items:
@@ -394,7 +397,14 @@ async def entrypoint(ctx: JobContext) -> None:
             greeting = returning_greeting(state.returning, m["bot_name"], m["hospital_name"])
         elif kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
-        await session.say(greeting, allow_interruptions=False)
+        if state.returning and state.language != "en":
+            # Welcome a repeat caller back in the language they spoke last time.
+            speak_in(state.language)
+            style = "simple Hinglish" if state.returning.get("language_style") == "mixed" else LANGUAGE_NAMES.get(state.language, "Hindi") + " in its own script"
+            session.generate_reply(instructions=f"Say only this greeting, in {style}, same meaning, nothing added: {greeting}",
+                                   allow_interruptions=False)
+        else:
+            await session.say(greeting, allow_interruptions=False)
 
 
 if __name__ == "__main__":

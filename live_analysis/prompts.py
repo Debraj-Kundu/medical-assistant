@@ -116,6 +116,7 @@ RETURNING = """\
 This phone number called {calls} time(s) in the last 7 days; the last call was {when}. On file from that call:
 patient {name}{relation}, date of birth {dob}, gender {gender}. Last issue: {issue}. Department or doctor: {department}.
 Last call summary: {summary}
+Last time they spoke {language}: answer in it from the start, and switch only if they switch.
 The greeting has already welcomed them back and asked whether they are calling about the same issue. This section comes before PATIENT DETAILS.
 - SAME ISSUE: call mark_priority, then say you are booking the next available slot on priority for them. Do not ask the
   patient details again; confirm the name in one short line. Ask only what has changed or got worse since the last call
