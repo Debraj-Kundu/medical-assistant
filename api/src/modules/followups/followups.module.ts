@@ -43,6 +43,9 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     let source_call_id: string | null = null;
     // Follow-ups are for registered patients only: started from one of their appointment enquiries.
     if (!body.enquiry_id) throw new BadRequestException({ message: 'Pick a registered patient to follow up' });
+    if ((await this.prisma.configuration.findUnique({ where: { key: 'service_status' } }))?.value === 'off') {
+      throw new ServiceUnavailableException('Veda is switched off. Turn it on from the side menu to place calls.');
+    }
     {
       const e = await this.prisma.enquiry.findUnique({ where: { id: String(body.enquiry_id) }, include: { call: true } });
       if (!e) throw new NotFoundException('enquiry not found');
@@ -80,7 +83,6 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     return { id: f.id, patient_name: f.patient_name, reason: f.reason, kind: f.kind ?? 'checkup', notice: f.notice ?? null };
   }
 
-  /** Patients who booked with this doctor, service or department on earlier calls (name + mobile), for the notice list. */
   /**
    * Patients a follow-up can be started for: everyone who booked, moved or cancelled an appointment through Veda,
    * newest visit per mobile number. The screen gets only the last 4 digits; the call is started by enquiry_id.
@@ -116,6 +118,7 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     return [...out.values()].slice(0, 60);
   }
 
+  /** Patients who booked with this doctor, service or department on earlier calls (name + mobile), for the notice list. */
   async opdPatients(doctor: string) {
     const term = doctor.trim().toLowerCase();
     if (term.length < 2) return [];
@@ -186,6 +189,9 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
       data: { status: 'failed', needs_attention: true, outcome_summary: 'The call never connected' },
     });
     if (!phoneEnabled()) return;
+    // Veda switched off from the side menu: queued calls wait until it is on again.
+    const status = await this.prisma.configuration.findUnique({ where: { key: 'service_status' } });
+    if (status?.value === 'off') return;
     // Schedule notices first: the patient may be about to leave home.
     const due = await this.prisma.followup.findMany({ where: { status: 'scheduled', due_at: { lte: new Date() } }, orderBy: [{ kind: 'desc' }, { due_at: 'asc' }], take: 5 });
     for (const f of due) {

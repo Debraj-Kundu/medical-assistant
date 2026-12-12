@@ -6,5 +6,6 @@
   "off_topic_message": "I'm sorry, I can only help with {hospital_name} services, like appointments, test prices, timings and jobs. What can I help you with today?",
   "unknown_answer_message": "I'm sorry, I don't have that information. I have noted your question and the hospital team will get back to you.",
   "submission_message": "Your request has been noted. The {hospital_name} team will contact you on your mobile number shortly.",
-  "closing_message": "Thank you for calling {hospital_name}. Take care, goodbye!"
+  "closing_message": "Thank you for calling {hospital_name}. Take care, goodbye!",
+  "service_status": "on"
 }

@@ -17,7 +17,8 @@ import backend
 import redflags
 import keys
 import spool
-from agents import (LANGUAGE_NAMES, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting, clean,
+from agents import (LANGUAGE_NAMES, RECEPTION_PHONE, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
+                    returning_greeting, clean, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
 
@@ -386,6 +387,18 @@ async def entrypoint(ctx: JobContext) -> None:
     session.on("close", lambda _ev: ctx.shutdown())
 
     m = state.messages
+    # Veda switched off from the side menu: say so, then hand phone callers to reception (or ask them to call later).
+    if m.get("service_status") == "off" and kind != "interpreter":
+        await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
+        if kind in ("intake", "callback") and phone_call and SIP_TRUNK_ID and RECEPTION_PHONE:
+            state.is_transferred, state.transfer_reason = True, "Veda is switched off"
+            await session.say(f"Namaste! Thank you for calling {m['hospital_name']}.", allow_interruptions=False)
+            await warm_transfer(session, state)
+        else:
+            await session.say(f"Namaste! Thank you for calling {m['hospital_name']}. Our assistant is not taking calls right now. "
+                              "Please call again a little later. Thank you.", allow_interruptions=False)
+            session.shutdown()
+        return
     if kind == "interpreter":
         await session.start(agent=InterpreterAgent(state), room=ctx.room, room_options=room_options, record=False)
         await session.say(f"Namaste. I am {m['bot_name']}, your interpreter. Please speak, one person at a time.", allow_interruptions=False)
