@@ -6,11 +6,15 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from livekit import api
-from livekit.agents import Agent, AgentSession, RunContext, function_tool, get_job_context
+from difflib import SequenceMatcher
+import unicodedata
+
+from livekit.agents import Agent, AgentSession, RunContext, StopResponse, function_tool, get_job_context
 from livekit.agents.llm import ChatContext, ChatMessage
 
 import backend
 import prompts
+import triage
 from live import LiveCopilot
 
 log = logging.getLogger("live_analysis")
@@ -21,13 +25,13 @@ RECEPTION_PHONE = os.getenv("RECEPTION_PHONE", "")
 # Fixed lines, spoken without the LLM so they are never cut or reworded. Picked by the caller's language.
 LINES = {
     "en": {
-        "hold": "Please stay on the line. I am connecting you to our reception team now.",
+        "hold": "I am connecting you to our reception team now. The lines may be busy, so you might have to wait in the queue for a little while. Please stay on the line.",
         "no_answer": "Sorry, reception could not pick up right now. They will call you back on your number shortly. Thank you for calling.",
         "callback": "Our reception team will call you back on your number shortly. Thank you for calling.",
         "emergency": "",  # English uses the configured emergency_message
     },
     "hi": {
-        "hold": "कृपया लाइन पर बने रहिए। मैं आपको अभी हमारी रिसेप्शन टीम से जोड़ रही हूँ।",
+        "hold": "मैं आपको अभी हमारी रिसेप्शन टीम से जोड़ रही हूँ। लाइनें व्यस्त हो सकती हैं, इसलिए आपको थोड़ी देर कतार में इंतज़ार करना पड़ सकता है। कृपया लाइन पर बने रहिए।",
         "no_answer": "माफ़ कीजिए, रिसेप्शन अभी फ़ोन नहीं उठा पाया। वे जल्द ही आपके नंबर पर वापस कॉल करेंगे। कॉल करने के लिए धन्यवाद।",
         "callback": "हमारी रिसेप्शन टीम जल्द ही आपके नंबर पर वापस कॉल करेगी। कॉल करने के लिए धन्यवाद।",
         "emergency": "यह इमरजेंसी लगती है। कृपया अभी एम्बुलेंस के लिए 108 या 112 पर कॉल करें, या सबसे नज़दीकी इमरजेंसी विभाग जाएँ। मैं यह कॉल अभी बंद कर रही हूँ ताकि आप तुरंत मदद ले सकें।",
@@ -62,6 +66,12 @@ class CallState:
     returning: dict = field(default_factory=dict)  # caller ID: this number's calls in the last 7 days (API /v1/calls/recent)
     priority: str | None = None
     expressive: bool = False  # Cartesia leads the voice: the model may add emotion and pause tags (stripped from text)
+    stuck: int = 0  # how many replies in a row repeated the previous question
+    unclear: int = 0  # times Veda could not understand the caller (note_unclear)
+    looked_up: bool = False
+    replied_in: str = ""  # the language Veda was last told to reply in
+    digits: str = ""  # a mobile number the caller is giving in parts ("98853" ... "87136")
+    digit_wait: asyncio.Task | None = None
 
     def line(self, key: str) -> str:
         return LINES.get(self.language, LINES["en"])[key] or LINES["en"][key]
@@ -75,6 +85,9 @@ VOICE_TAG = re.compile(r"<\s*/?\s*(?:emotion|break|speed|volume)\b[^>]*>|\[(?:la
 
 def clean(text: str) -> str:
     return re.sub(r"\s{2,}", " ", VOICE_TAG.sub("", text)).strip()
+
+
+NO_CARTESIA = {"od"}  # languages Cartesia sonic-3 rejects (checked against its API); Sarvam speaks these
 
 
 async def strip_voice_tags(text):
@@ -98,6 +111,10 @@ SCRIPTS = [(0x0900, 0x097F, "hi"), (0x0980, 0x09FF, "bn"), (0x0A00, 0x0A7F, "pa"
            (0x0B80, 0x0BFF, "ta"), (0x0C00, 0x0C7F, "te"), (0x0C80, 0x0CFF, "kn"), (0x0D00, 0x0D7F, "ml")]
 
 
+NUMBER_WORDS = re.compile(r"number|mobile|phone|contact|नंबर|नम्बर|मोबाइल|फ़ोन|फोन|నంబర్|నెంబర్|మొబైల్|ನಂಬರ್|ಮೊಬೈಲ್|நம்பர்|எண்|"
+                          r"மொபைல்|নম্বর|মোবাইল|નંબર|મોબાઇલ|ਨੰਬਰ|ਮੋਬਾਈਲ|നമ്പർ|മൊബൈൽ|ନମ୍ବର|ମୋବାଇଲ|نمبر|موبائل", re.I)
+
+
 def last_language(text: str, detected: str) -> str:
     """The language of the caller's LAST words. A caller who mixes ("... मुझे appointment चाहिए ... నాకు రేపు కావాలి")
     is answered in the language they ended in; the detector gives one label for the whole sentence."""
@@ -107,6 +124,13 @@ def last_language(text: str, detected: str) -> str:
                 if lo <= ord(ch) <= hi:
                     return "mr" if code == "hi" and detected == "mr" else code
     return detected
+
+
+def language_line(lang: str) -> str:
+    name = LANGUAGE_NAMES.get(lang, "English")
+    return (f"\n\n# CURRENT LANGUAGE: {name.upper()}\nThe caller is now speaking {name}. Every reply must be in {name}"
+            f"{' (in its own script; keep common English words like appointment or doctor if the caller uses them)' if lang != 'en' else ''}."
+            " Only a full sentence in another language changes this; a name, a number or one word does not.")
 
 
 def _shared(state: CallState) -> str:
@@ -124,11 +148,67 @@ class CoreAgent(Agent):
     """Tools every calling agent has: the emergency path and hanging up."""
 
     async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
-        # Name the reply language every turn, so a caller who mixes languages is answered in the one they used last.
-        name = LANGUAGE_NAMES.get(self.state.language)
-        if name:
-            turn_ctx.add_message(role="system", content=f"The caller's latest words were in {name}. Reply in {name}; "
-                                 "if they mixed it with English, mix the same way.")
+        """Guards that run before every reply, in code, so no prompt wording can make Veda loop."""
+        s = self.state
+        if s.digit_wait:
+            s.digit_wait.cancel()
+            s.digit_wait = None
+        text = new_message.text_content or ""
+        said = [m.text_content or "" for m in turn_ctx.items if getattr(m, "role", "") == "assistant"]
+
+        # 1. A mobile number given in parts: stay quiet and keep listening until 10 digits, so Veda never
+        #    talks over the second half or reads back half a number.
+        digits = "".join(str(unicodedata.digit(c)) for c in text if unicodedata.digit(c, None) is not None)
+        words = [w for w in re.split(r"[\s,.\-]+", text) if w and not any(unicodedata.digit(c, None) is not None for c in w)]
+        asked_number = bool(said) and NUMBER_WORDS.search(said[-1] or "")
+        if digits and len(words) <= 4 and (s.digits or (asked_number and len(digits) >= 3)):
+            s.digits += digits
+            if len(s.digits) < 10:
+                s.digit_wait = asyncio.create_task(self._number_pause())
+                raise StopResponse()
+            turn_ctx.add_message(role="system", content=f"The caller gave the mobile number in parts: {' '.join(s.digits)}. "
+                                 "Read it back once, digit by digit, and ask if it is correct.")
+            s.digits = ""
+        else:
+            s.digits = ""
+
+        # 2. The same question twice in a row: never a third time. Three times stuck: a person takes over.
+        if len(said) >= 2 and said[-1] and SequenceMatcher(None, said[-1].lower(), said[-2].lower()).ratio() > 0.7:
+            s.stuck += 1
+        else:
+            s.stuck = 0
+        if s.stuck >= 2 and isinstance(self, VedaAgent):
+            turn_ctx.add_message(role="system", content="You have failed to understand the caller three times. Call transfer_to_reception "
+                                 "now with the reason 'could not understand the caller'. Do not end the call.")
+        elif s.stuck == 1:
+            turn_ctx.add_message(role="system", content="You have now asked this twice. Do NOT ask it again. Take whatever the caller "
+                                 "said as the answer (or note 'not given' for the hospital team to confirm on the call-back) and go to the next step.")
+
+        # 3. Reply language: told only when it changes, so it cannot flip back and forth.
+        # Every turn (handovers drop earlier notes); a switch needs a real sentence (main.on_transcript), so this cannot flip-flop.
+        name = LANGUAGE_NAMES.get(s.language)
+        if not s.replied_in:
+            s.replied_in = s.language  # the call's starting language: nothing to announce
+        elif name and s.language != s.replied_in:
+            s.replied_in = s.language
+            # Into the instructions themselves: GPT-4.1 gives a note in the middle of the chat too little weight.
+            await self.update_instructions(self._base_instructions + language_line(s.language))
+            turn_ctx.add_message(role="system", content=f"The caller has switched to {name}. Reply in {name} from now on. "
+                                 "Carry on from the same step; do not restart or repeat questions.")
+
+    async def _number_pause(self) -> None:
+        # The caller stopped part-way through the number: ask only for the rest.
+        await asyncio.sleep(3.5)
+        got, self.state.digits = self.state.digits, ""
+        self.state.digit_wait = None
+        self.session.generate_reply(instructions=f"The caller has said these digits so far: {' '.join(got)} ({len(got)} digits). "
+                                    "An Indian mobile number has 10. Ask only for the remaining digits, briefly.")
+
+    def tts_node(self, text, model_settings):
+        # Cartesia has no Odia, so Sarvam speaks it: Sarvam would read voice tags aloud, so they go before the voice.
+        if self.state.language in NO_CARTESIA:
+            text = strip_voice_tags(text)
+        return Agent.default.tts_node(self, text, model_settings)
 
     def transcription_node(self, text, model_settings):
         # Voice tags (<emotion .../>, <break .../>) go to Cartesia but never into what the caller or staff read.
@@ -137,6 +217,9 @@ class CoreAgent(Agent):
     def __init__(self, state: CallState, instructions: str, chat_ctx=None, tools=None) -> None:
         state.agents_visited.append(type(self).__name__)
         self.state = state
+        self._base_instructions = instructions
+        if state.replied_in and state.kind != "interpreter":  # a desk taking over mid-call starts in the caller's current language
+            instructions += language_line(state.language)
         super().__init__(instructions=instructions, chat_ctx=chat_ctx, tools=tools or [])
 
     @function_tool
@@ -234,14 +317,18 @@ class VedaAgent(CoreAgent):
             text += prompts.CALLBACK
         if state.returning:
             text += returning_prompt(state.returning)
-        text += "\n" + self.step + prompts.KNOWLEDGE.format(knowledge_base=state.knowledge_base)
+        text += "\n" + self.step + prompts.KNOWLEDGE.format(knowledge_base=state.knowledge_base) + prompts.REMINDER
         super().__init__(state, text, chat_ctx, tools=returning_tools(state) if state.returning else None)
 
     async def on_enter(self) -> None:
         if len(self.state.agents_visited) > 1:
             self.session.generate_reply(instructions="Continue the conversation from where it is. Do not greet again.")
 
-    def _handoff(self, cls: type["VedaAgent"]) -> "VedaAgent":
+    def _handoff(self, cls: type["VedaAgent"]):
+        if isinstance(self, cls):  # already in this step: handing off to itself would restart it (a loop)
+            return "You are already handling this. Carry on with the next question; do not repeat the last one."
+        if len(self.state.agents_visited) >= 8:  # desks passing the caller back and forth: stop it
+            return "Do not hand over again. Handle the request here as best you can, or call transfer_to_reception."
         return cls(self.state, chat_ctx=self.chat_ctx.copy(exclude_instructions=True, exclude_function_call=True))
 
     @function_tool
@@ -264,8 +351,19 @@ class VedaAgent(CoreAgent):
         return None
 
     @function_tool
+    async def note_unclear(self, ctx: RunContext) -> str | None:
+        """Call this every time you cannot understand what the caller said or wants (unclear words, no clear request,
+        they say you misunderstood). On the third time the caller is passed to reception."""
+        self.state.unclear += 1
+        if self.state.unclear >= 3:
+            return await self.transfer_to_reception(ctx, "could not understand the caller after three tries")
+        return "Noted. Apologise briefly and ask again in simpler words, or offer two short choices (for example: a health problem, or a question)."
+
+    @function_tool
     async def end_call(self, ctx: RunContext) -> str:
         """End the call once the caller has nothing else. Do not say goodbye before calling this."""
+        if self.state.unclear >= 2:  # never hang up on someone we could not understand: a person takes over
+            return await self.transfer_to_reception(ctx, "could not understand the caller")
         _hang_up_after_reply(ctx)
         m = self.state.messages
         return f'Say exactly this, in the caller\'s language, and nothing else: "{m["submission_message"]} {m["closing_message"]}"'
@@ -278,13 +376,17 @@ class VedaAgent(CoreAgent):
             mobile_number: The mobile number as digits.
             date_of_birth: The patient's date of birth as YYYY-MM-DD.
         """
+        if self.state.looked_up:  # once per call: a second lookup is a loop
+            return "Already looked up. Carry on."
+        self.state.looked_up = True
         r = await backend.get("/v1/patients/verify", {"mobile": mobile_number, "dob": date_of_birth})
+        nxt = " Next, at reception: call the matching transfer tool now; the desk asks the rest." if isinstance(self, IntakeAgent) else ""
         if not r or not r.get("verified"):
-            return "No verified record: treat this as a new patient and do not mention any past visit."
+            return "No verified record: treat this as a new patient and do not mention any past visit." + nxt
         visits = "; ".join(f'{v["date"]}: {v["what"]}' for v in r.get("visits", [])[:3]) or "no earlier visits on record"
         if self.state.copilot:
             self.state.copilot.set_flag(returning_patient=r.get("full_name") or True)
-        return f'Verified returning patient {r.get("full_name")}. Recent visits: {visits}.'
+        return f'Verified returning patient {r.get("full_name")}. Recent visits: {visits}.' + nxt
 
     @function_tool
     async def share_records(self, ctx: RunContext, hospital_name: str, mobile_number: str) -> str:
@@ -337,36 +439,90 @@ async def warm_transfer(session: AgentSession, s: CallState) -> None:
     session.shutdown()
 
 
-class IntakeAgent(VedaAgent):
+ClinicalArea = Literal["medical", "respiratory", "cardiovascular", "gastrointestinal", "mental_health", "musculoskeletal",
+                      "eye", "trauma", "emergency", "pharmacy_first", "routine_care"]
+
+
+class RoutingTools:
+    """Every desk can pass the caller to any other, keeping the conversation so far."""
+
+    @function_tool
+    async def transfer_to_clinical(self, ctx: RunContext, desk: ClinicalArea):
+        """Hand over to the clinical desk that fits the caller's health concern, to ask its questions and take the appointment request.
+
+        Args:
+            desk: medical (general), respiratory, cardiovascular, gastrointestinal, mental_health, musculoskeletal, eye, trauma,
+                emergency (urgent but unclear), pharmacy_first (hospital pharmacy: medicine availability, price, delivery), routine_care (check-ups, vaccines, tests,
+                chronic disease review, pregnancy check-ups).
+        """
+        return self._handoff(CLINICAL[desk])
+
+    @function_tool
+    async def transfer_to_appointments(self, ctx: RunContext):
+        """Hand over to reschedule or cancel an appointment, book a review visit with the same doctor, or a video consultation."""
+        return self._handoff(AppointmentAgent)
+
+    @function_tool
+    async def transfer_to_registration(self, ctx: RunContext):
+        """Hand over to register a new patient (hospital ID / UHID card)."""
+        return self._handoff(RegistrationAgent)
+
+    @function_tool
+    async def transfer_to_records(self, ctx: RunContext):
+        """Hand over for a prescription copy, doctor's letter, discharge summary, test report, medical certificate or repeat prescription."""
+        return self._handoff(RecordsAgent)
+
+    @function_tool
+    async def transfer_to_info(self, ctx: RunContext):
+        """Hand over for bills, payments, insurance or government schemes, test prices, timings, jobs or any other hospital question."""
+        return self._handoff(InfoAgent)
+
+
+class IntakeAgent(RoutingTools, VedaAgent):
+    """Reception: finds out what the caller needs, takes their details, routes them."""
     step = prompts.INTAKE
+    _end_warned = False
 
     @function_tool
-    async def transfer_to_medical(self, ctx: RunContext):
-        """Hand over to book a new doctor appointment."""
-        return self._handoff(MedicalAgent)
-
-    @function_tool
-    async def transfer_to_admin(self, ctx: RunContext):
-        """Hand over for reschedule, cancel, test prices, timings, jobs or other hospital questions."""
-        return self._handoff(AdminAgent)
-
-
-class MedicalAgent(VedaAgent):
-    step = prompts.MEDICAL
-
-    @function_tool
-    async def transfer_to_admin(self, ctx: RunContext):
-        """Hand over for reschedule, cancel, test prices, timings, jobs or other hospital questions."""
-        return self._handoff(AdminAgent)
+    async def end_call(self, ctx: RunContext) -> str:
+        """End the call once the caller has nothing else. Do not say goodbye before calling this."""
+        if not self._end_warned and self.state.unclear < 2:
+            # Reception never finishes a request itself: the desk asks its own questions (dates, doctor, approval...).
+            self._end_warned = True
+            return ("Do not end yet. If the caller asked for anything, call the matching transfer tool now (the desk asks its own "
+                    "questions). Call end_call again only if they clearly need nothing.")
+        return await VedaAgent.end_call(self, ctx)
 
 
-class AdminAgent(VedaAgent):
+class AppointmentAgent(RoutingTools, VedaAgent):
+    """Medical: rescheduling, cancelling, review visits and video consultations."""
+    step = prompts.APPOINTMENTS
+
+
+class RegistrationAgent(RoutingTools, VedaAgent):
+    """Admin: new patient registration."""
+    step = prompts.REGISTRATION
+
+
+class RecordsAgent(RoutingTools, VedaAgent):
+    """Admin: documents (prescription copy, letters, reports, medical certificates, repeat prescriptions)."""
+    step = prompts.RECORDS
+
+
+class InfoAgent(RoutingTools, VedaAgent):
+    """Admin: general information, bills, insurance, government schemes and knowledge-base questions."""
     step = prompts.ADMIN
 
-    @function_tool
-    async def transfer_to_medical(self, ctx: RunContext):
-        """Hand over to book a new doctor appointment."""
-        return self._handoff(MedicalAgent)
+
+class ClinicalAgent(RoutingTools, VedaAgent):
+    """A clinical desk; one subclass per area in triage.SPECS."""
+
+
+# One class per desk ("RespiratoryAgent", ...), so the call record shows which desks the caller went through.
+CLINICAL: dict[str, type[ClinicalAgent]] = {
+    key: type("".join(w.title() for w in key.split("_")) + "Agent", (ClinicalAgent,), {"step": triage.build(key)})
+    for key in triage.SPECS
+}
 
 
 CHECK_QUESTIONS = {

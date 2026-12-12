@@ -38,11 +38,11 @@ CARTESIA_VOICES = {
     "bn": "d23ab7c3-2d90-4e26-aab9-a06766086ef7",
     "gu": "5ef8514d-954b-4f57-a8c8-c211c0dba93a",
     "kn": "e8e5fffb-252c-436d-b842-8879b84445b6",
-    "ml": "ae823354-f9be-4aef-8543-f569644136b4",
+    "ml": "b426013c-002b-4e89-8874-8cd20b68373a",  # Latha - Friendly Host: clearest in the round-trip test (voice_check.py)
     "mr": "07bc462a-c644-49f1-baf7-82d5599131be",
     "pa": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
-    "od": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
-    "ta": "96e6974d-57a9-4325-89c8-43f065f8bd95",
+    "od": "991c62ce-631f-48b0-8060-2a0ebecbd15b",  # unused: Cartesia has no Odia, Sarvam speaks it (agents.NO_CARTESIA)
+    "ta": "fb7d8d97-9730-4165-bd79-36b5ce61b5f2",  # Janani - Calm Professional: clearest in the round-trip test
     "te": "cf061d8b-a752-4865-81a2-57570a6e0565",
     "ur": "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc",
 }
@@ -305,10 +305,9 @@ async def entrypoint(ctx: JobContext) -> None:
         if not event.is_final:
             return
         language = last_language(event.transcript, (event.language or "").split("-")[0])
-        # Short replies ("ok", "haan", "yes") are often detected as the wrong language; switching the voice on them
-        # makes Veda jump languages mid-call. Switch on a real sentence (3+ words) or on an Indian script (देवनागरी, தமிழ், ...).
-        latin = all(ord(c) < 0x250 for c in event.transcript if c.isalpha())
-        if language in SARVAM_LANGS and language != state.language and len(event.transcript.split()) < 3 and latin:
+        # Switch only on a real sentence (3+ words that are not just digits). Short answers carry no language:
+        # a name written in Kannada script (ಉಷಾ), "ok", "haan" or a number must never move the whole call to a new language.
+        if kind != "interpreter" and language != state.language and len([w for w in event.transcript.split() if not any(c.isdigit() for c in w)]) < 3:
             language = ""
         if language in SARVAM_LANGS:
             state.language = language

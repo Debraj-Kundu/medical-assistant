@@ -9,9 +9,16 @@ import { buildSubmission, EnquiryPayload } from './submission';
 
 type Json = Record<string, any>;
 const FIELDS: Record<string, string[]> = {
-  book_appointment: ['symptoms', 'duration', 'department_or_doctor', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
+  book_appointment: ['appointment_type', 'symptoms', 'duration', 'department_or_doctor', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
   reschedule_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'new_preferred_date', 'new_preferred_time', 'reason', 'branch_state', 'branch_city'],
   cancel_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'reason', 'branch_state', 'branch_city'],
+  prescription_copy: ['document', 'department_or_doctor', 'visit_date', 'purpose', 'delivery_mode'],
+  test_results: ['tests_asked', 'test_date', 'hospital_id', 'delivery_mode'],
+  medical_certificate: ['certificate_type', 'purpose', 'illness_from_date', 'illness_to_date', 'department_or_doctor', 'seen_by_doctor'],
+  repeat_prescription: ['medicines', 'department_or_doctor', 'last_prescription_date', 'delivery_mode'],
+  billing_insurance: ['question', 'insurer_or_scheme', 'answer_given'],
+  registration: ['preferred_language', 'has_abha', 'branch_state', 'branch_city'],
+  pharmacy_request: ['medicines', 'has_prescription', 'delivery_mode', 'answer_given'],
   test_prices: ['tests_asked', 'answer_given'],
   hospital_timings: ['asked_about', 'answer_given'],
   jobs: ['role_interested', 'experience', 'answer_given'],

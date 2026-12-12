@@ -14,6 +14,13 @@ function topic(category: string, d: Record<string, any>): string | undefined {
     case 'book_appointment': return s(d.symptoms) ? `your ${s(d.symptoms)}` : dept ? `your ${dept} appointment` : undefined;
     case 'reschedule_appointment': return `moving your ${dept ? dept + ' ' : ''}appointment`;
     case 'cancel_appointment': return `cancelling your ${dept ? dept + ' ' : ''}appointment`;
+    case 'prescription_copy': return d.document === 'discharge_summary' ? 'a copy of your discharge summary' : d.document === 'doctor_letter' ? "a doctor's letter" : 'a copy of your prescription';
+    case 'test_results': return s(d.tests_asked) ? `your ${s(d.tests_asked)} report` : 'your test report';
+    case 'medical_certificate': return d.certificate_type === 'fitness' ? 'a fitness certificate' : 'a medical certificate';
+    case 'repeat_prescription': return s(d.medicines) ? `a repeat prescription for ${s(d.medicines)}` : 'a repeat prescription';
+    case 'registration': return 'registering as a new patient';
+    case 'pharmacy_request': return s(d.medicines) ? `${s(d.medicines)} from the pharmacy` : 'the pharmacy';
+    case 'billing_insurance': return s(d.question) || 'your bill or insurance';
     case 'test_prices': return s(d.tests_asked) ? `the price of ${s(d.tests_asked)}` : 'test prices';
     case 'hospital_timings': return s(d.asked_about) ? `the timings for ${s(d.asked_about)}` : 'hospital timings';
     case 'jobs': return s(d.role_interested) ? `the ${s(d.role_interested)} job` : 'a job at the hospital';
