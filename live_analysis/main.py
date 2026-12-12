@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from livekit import api, rtc
-from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, UserInputTranscribedEvent, cli
+from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
 from livekit.plugins import openai, sarvam, silero
 
 import backend
@@ -100,10 +100,12 @@ POST_RETRY_DELAYS = [3, 6, 10, 15, 15, 15, 15, 15]
 
 
 async def post_call(payload: dict) -> None:
-    for attempt in range(3):
+    for delay in [*POST_RETRY_DELAYS, None]:
         if await backend.post("/v1/calls/end", payload, timeout=10) is not None:
             return
-        await asyncio.sleep(2 * (attempt + 1))
+        if delay is None:
+            break
+        await asyncio.sleep(delay)
     log.error("call %s lost: api unreachable", payload["room_name"])
 
 
@@ -138,15 +140,20 @@ def prewarm(proc: JobProcess) -> None:
 # One instance serves one caller at a time on the free tier, so refusing work by load does not help.
 # THREAD: run each call in a thread of this process instead of a separate process. A separate process loads the
 # whole voice stack again (about 150 MB each, plus helpers), which was pushing the 512 MB free instance over its limit.
-server = AgentServer(
-    setup_fnc=prewarm,
-    job_executor_type=JobExecutorType.THREAD,
-    num_idle_processes=0,
-    port=HEALTH_PORT,
-    shutdown_process_timeout=180.0,
-    initialize_process_timeout=60.0,
-    load_threshold=float("inf"),
-)
+# Render's free plan (it sets RENDER) has little memory: run calls in threads with no warm process.
+# Everywhere else keep LiveKit's defaults: one warm process per call, so the first call starts fast and a crash stays local.
+if os.getenv("RENDER"):
+    server = AgentServer(
+        setup_fnc=prewarm,
+        job_executor_type=JobExecutorType.THREAD,
+        num_idle_processes=0,
+        port=HEALTH_PORT,
+        shutdown_process_timeout=180.0,
+        initialize_process_timeout=60.0,
+        load_threshold=float("inf"),
+    )
+else:
+    server = AgentServer(setup_fnc=prewarm, port=HEALTH_PORT, initialize_process_timeout=60.0)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)

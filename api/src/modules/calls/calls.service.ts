@@ -2,11 +2,16 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FollowupsService } from '../followups/followups.module';
+import { AnalysisTrigger } from './analysis.trigger';
 import { CallEndDto } from './dto';
 
 @Injectable()
 export class CallsService {
-  constructor(private readonly prisma: PrismaService, private readonly followups: FollowupsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly followups: FollowupsService,
+    private readonly analysis: AnalysisTrigger,
+  ) {}
 
   async end(dto: CallEndDto) {
     const existing = await this.prisma.call.findUnique({ where: { room_name: dto.room_name }, select: { id: true } });
@@ -34,6 +39,7 @@ export class CallsService {
       },
       select: { id: true },
     });
+    if (kind === 'intake' || kind === 'callback') this.analysis.kick();
     if (dto.followup_id) await this.followups.complete(dto.followup_id, dto.followup_result ?? null, !!dto.is_urgent, dto.red_flag_reason ?? null);
     return call;
   }

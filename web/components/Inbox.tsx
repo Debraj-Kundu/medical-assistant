@@ -1,6 +1,5 @@
 'use client';
 
-import { Inbox as InboxIcon, PhoneForwarded, PhoneOff, SendHorizontal, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
@@ -21,11 +20,11 @@ export function UrgentBadge() {
 
 const rowKey = (r: Pick<Row, 'call_id' | 'enquiry_id'>) => r.enquiry_id ?? r.call_id;
 
-const SECTIONS: { key: Section; label: string; hint: string; icon: LucideIcon }[] = [
-  { key: 'inbox', label: 'Inbox', hint: 'Complete, ready to submit', icon: InboxIcon },
-  { key: 'submitted', label: 'Submitted', hint: 'Sent to the hospital', icon: SendHorizontal },
-  { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda', icon: PhoneForwarded },
-  { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls', icon: PhoneOff },
+const SECTIONS: { key: Section; label: string; hint: string }[] = [
+  { key: 'inbox', label: 'Inbox', hint: 'Complete, ready to submit' },
+  { key: 'submitted', label: 'Submitted', hint: 'Sent to the hospital' },
+  { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda' },
+  { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls' },
 ];
 
 export default function Inbox({ mode }: { mode: Mode }) {
@@ -36,39 +35,25 @@ export default function Inbox({ mode }: { mode: Mode }) {
   const [filters, setFilters] = useState({ category: '', urgent: '', search: '' });
   const [selected, setSelected] = useState<{ callId: string; enquiryId: string | null } | null>(null);
   const [call, setCall] = useState<Call | null>(null);
-  // `loaded`: the list has arrived at least once (until then we show placeholders). `fetching`: a visible reload is running.
-  const [loaded, setLoaded] = useState(false);
-  const [fetching, setFetching] = useState(false);
-  const [callFailed, setCallFailed] = useState(false);
-  const waking = useAfter(!loaded, 5000);
 
-  // `silent` is the 5-second background refresh: it never shows a spinner.
-  const loadRows = useCallback(async (silent = false) => {
+  const loadRows = useCallback(async () => {
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
     if (mode === 'hospital') qs.set('section', 'submitted');
-    if (!silent) setFetching(true);
     try {
       setRows(await api<Row[]>(`/v1/enquiries?${qs}`));
       setError(null);
-      setLoaded(true);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
-    } finally {
-      setFetching(false);
     }
   }, [filters, mode]);
 
   const loadCall = useCallback(async () => {
-    if (!selected) return;
-    setCallFailed(false);
-    const fresh = await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null);
-    if (fresh) setCall(fresh);
-    else setCallFailed(true);
+    if (selected) setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
   }, [selected]);
 
   useEffect(() => {
     loadRows();
-    const t = setInterval(() => loadRows(true), 5000);
+    const t = setInterval(loadRows, 5000);
     return () => clearInterval(t);
   }, [loadRows]);
 
@@ -195,7 +180,6 @@ export default function Inbox({ mode }: { mode: Mode }) {
           })}
           {!visible.length && !error && <li className="p-6 text-center text-sm text-muted-foreground">Nothing here yet.</li>}
         </ul>
-        )}
       </aside>
       <section className="min-w-0 flex-1 overflow-y-auto bg-[#fbfcfa]">
         {call && selected ? (
@@ -208,13 +192,6 @@ export default function Inbox({ mode }: { mode: Mode }) {
             onChanged={refresh}
             missing={selectedRow?.missing}
           />
-        ) : callFailed ? (
-          <div className="space-y-3 p-8 text-sm">
-            <p className="text-destructive">Could not load this call.</p>
-            <button onClick={loadCall} className="btn btn-outline btn-sm">Try again</button>
-          </div>
-        ) : selected || !loaded ? (
-          <DetailSkeleton />
         ) : (
           <div className="p-10"><Empty icon={<Icon name="inbox" />} title="Pick an enquiry">Its details, the call recording and the transcript open here.</Empty></div>
         )}

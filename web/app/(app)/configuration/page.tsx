@@ -15,8 +15,6 @@ export default function Configuration() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const waking = useAfter(!values, 5000);
-
   useEffect(() => {
     api<Record<string, string>>('/v1/configuration').then(setValues).catch((e) => setNotice({ ok: false, text: e.message }));
   }, []);
