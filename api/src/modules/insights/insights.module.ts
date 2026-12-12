@@ -11,6 +11,24 @@ function similar(a: Set<string>, b: Set<string>) {
   return both / Math.min(a.size, b.size) >= 0.6;
 }
 
+/**
+ * Teach Veda only shows general hospital questions. Anything about one person — their own case, their details,
+ * or a staff member's private details — is left out, even if an older analysis let it through.
+ */
+const PERSONAL = [
+  /\d[\d\s-]{5,}\d/, // phone numbers, IDs, UHID, policy numbers
+  /[\w.+-]+@[\w-]+\.\w+/, // email
+  /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/, // dates like 14/06/1988
+  /\b(my|mine|me|our|his|her|mera|meri|mere|mujhe|hamara|hamari|uska|uski)\b.*\b(report|result|test|scan|bill|payment|refund|prescription|medicine|diagnosis|record|file|case|appointment|booking|token|admission|discharge|insurance claim|claim|status|sample|reading|sugar level|bp)\b/i,
+  /\b(report|result|bill|refund|claim|appointment|booking|token|sample)\b.*\b(ready|status|confirmed|done|came|come out|approved|pending)\b/i,
+  /\b(doctor|dr\.?|nurse|staff|receptionist)\b.*\b(personal|mobile|phone number|whatsapp|home|address|married|wife|husband|salary|age)\b/i,
+];
+export function isPersonal(q: string, names: string[] = []) {
+  if (PERSONAL.some((re) => re.test(q))) return true;
+  const t = q.toLowerCase();
+  return names.some((n) => n.length > 2 && n.split(/\s+/).some((w) => w.length > 2 && new RegExp(`\\b${w.replace(/[^a-z]/g, '')}\\b`).test(t)));
+}
+
 @Injectable()
 export class InsightsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -24,6 +42,9 @@ export class InsightsService {
     const answer = String(body.answer ?? '').trim();
     if (question.length < 3 || question.length > 500 || answer.length < 2 || answer.length > 2000) {
       throw new BadRequestException({ message: 'Validation failed', errors: { answer: 'question 3–500 and answer 2–2000 characters' } });
+    }
+    if (isPersonal(question)) {
+      throw new BadRequestException({ message: 'This looks like a personal question about one patient or staff member. Veda only learns general hospital answers.' });
     }
     return this.prisma.kb_entry.create({ data: { question, answer } });
   }
@@ -41,7 +62,7 @@ export class InsightsService {
     const [calls, kb, followups] = await Promise.all([
       this.prisma.call.findMany({
         where: { kind: { in: ['intake', 'callback'] } },
-        select: { id: true, created_at: true, duration: true, language: true, is_urgent: true, is_transferred: true, analysis_status: true, unanswered_questions: true },
+        select: { id: true, created_at: true, duration: true, language: true, is_urgent: true, is_transferred: true, analysis_status: true, unanswered_questions: true, ai_patient_details: true, patient_details: true },
         orderBy: { created_at: 'desc' }, take: 2000,
       }),
       this.prisma.kb_entry.findMany(),
@@ -52,8 +73,9 @@ export class InsightsService {
     const known = kb.map((k) => words(k.question));
     const groups: { question: string; count: number; last_asked: Date; w: Set<string>; answered: boolean }[] = [];
     for (const c of calls) {
+      const names = [c.patient_details, c.ai_patient_details].map((p) => String((p as Record<string, unknown> | null)?.full_name ?? '').toLowerCase()).filter(Boolean);
       for (const q of (Array.isArray(c.unanswered_questions) ? c.unanswered_questions : []) as string[]) {
-        if (typeof q !== 'string' || !q.trim()) continue;
+        if (typeof q !== 'string' || !q.trim() || isPersonal(q, names)) continue;
         const w = words(q);
         const g = groups.find((x) => similar(x.w, w));
         if (g) {
@@ -81,6 +103,7 @@ export class InsightsService {
         // Staff phone time the bot took over: the length of every call it finished without a human.
         staff_minutes_saved: Math.round(resolved.reduce((s, c) => s + (c.duration ?? 0), 0) / 60),
         ai_minutes: Math.round(seconds / 60),
+        cost_per_min_inr: costPerMin || null,
         cost_per_call_inr: costPerMin && total ? Math.round(((seconds / 60) * costPerMin * 100) / total) / 100 : null,
         languages,
         followups_done: fu((s) => s === 'completed'),

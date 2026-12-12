@@ -13,7 +13,7 @@ const TABS: { id: Tab | 'overview' | 'teach'; label: string }[] = [
 type Insights = {
   metrics: {
     calls: number; handled_by_ai_pct: number; transferred: number; urgent_caught: number; avg_call_seconds: number;
-    staff_minutes_saved: number; ai_minutes: number; cost_per_call_inr: number | null; languages: Record<string, number>;
+    staff_minutes_saved: number; ai_minutes: number; cost_per_min_inr: number | null; cost_per_call_inr: number | null; languages: Record<string, number>;
     followups_done: number; followups_need_attention: number;
   };
   gaps: { question: string; count: number; last_asked: string; answered: boolean }[];
@@ -85,7 +85,7 @@ export default function InsightsPage() {
               <Stat tone={m.urgent_caught ? 'danger' : undefined} label="Emergencies caught" value={m.urgent_caught} hint="told to call 108 / 112" />
             </div>
             <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_1fr_1.3fr]">
-              <Stat label="Cost per call" value={m.cost_per_call_inr === null ? '—' : `₹${m.cost_per_call_inr}`} hint={m.cost_per_call_inr === null ? 'set COST_PER_MINUTE_INR' : `${m.ai_minutes} AI minutes in total`} />
+              <Stat label="Cost per minute" value={m.cost_per_min_inr === null ? '—' : `₹${m.cost_per_min_inr}`} hint={m.cost_per_call_inr === null ? 'set COST_PER_MINUTE_INR' : `≈ ₹${m.cost_per_call_inr} per call · ${m.ai_minutes} call minutes`} />
               <Stat label="Follow-ups done" value={m.followups_done} hint={`${m.followups_need_attention} need attention`} />
               <Card title="Languages callers used">
                 <ul className="space-y-2">

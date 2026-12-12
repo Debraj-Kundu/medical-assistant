@@ -2,7 +2,7 @@
 import os
 import uuid
 
-from merge import finalise, merge, unique_categories
+from merge import finalise, keep_general, merge, unique_categories
 
 
 def check_merge() -> None:
@@ -37,6 +37,23 @@ def check_merge() -> None:
     print("merge ok")
 
 
+def check_keep_general() -> None:
+    qs = ["What are the OPD timings?", "Is my blood report ready?", "Can my mother Sunita get physio at home?", "Call me on 98450 12345"]
+    screen = {"items": [
+        {"question": qs[0], "verdict": "general", "general_version": None},
+        {"question": qs[1], "verdict": "personal", "general_version": None},
+        {"question": qs[2], "verdict": "personal", "general_version": "Do you offer physiotherapy at home?"},
+        {"question": qs[3], "verdict": "general", "general_version": None},  # the AI slipped: the hard rule still drops it
+    ]}
+    assert keep_general(qs, screen) == ["What are the OPD timings?", "Do you offer physiotherapy at home?"]
+    # A rewrite that still carries the patient's name is dropped.
+    bad = {"items": [{"question": "q", "verdict": "personal", "general_version": "Does Rahul need a referral?"}]}
+    assert keep_general(["q"], bad, ["Rahul Verma"]) == []
+    # No screen (the AI step failed): only the hard rules apply.
+    assert keep_general(["Is there parking?", "Mail me at a@b.com"], None) == ["Is there parking?"]
+    print("keep_general ok")
+
+
 def check_claim_retry() -> None:
     import db
 
@@ -65,6 +82,7 @@ def check_claim_retry() -> None:
 
 if __name__ == "__main__":
     check_merge()
+    check_keep_general()
     if os.getenv("DATABASE_URL"):
         check_claim_retry()
     else:

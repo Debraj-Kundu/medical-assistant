@@ -1,3 +1,4 @@
+import re
 from schemas import CATEGORY_FIELDS, MEDICAL
 
 PATIENT_KEYS = ["full_name", "date_of_birth", "gender", "mobile_number", "is_self", "relationship"]
@@ -63,3 +64,32 @@ def finalise(draft: dict, reviewed: dict | None) -> dict:
         "unanswered_questions": reviewed.get("unanswered_questions", draft["unanswered_questions"]),
         "enquiries": enquiries,
     }
+
+
+_HARD = [
+    re.compile(r"\d[\d\s-]{5,}\d"),                       # phone numbers, IDs, UHID, policy numbers
+    re.compile(r"[\w.+-]+@[\w-]+\.\w+"),                   # email
+    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b"),      # dates like 14/06/1988
+]
+
+
+def keep_general(questions: list[str], screen: dict | None, names: list[str] | None = None) -> list[str]:
+    """What may reach Teach Veda: the AI screen's general questions (or their general rewrites), then a hard rule check
+    that no number, email, date or the patient's own name got through. With no screen, only the hard rules apply."""
+    items = (screen or {}).get("items") or []
+    picked: list[str] = []
+    if items and len(items) == len(questions):
+        for it in items:
+            q = it.get("question") or ""
+            picked.append(q if it.get("verdict") == "general" else (it.get("general_version") or ""))
+    else:
+        picked = list(questions)
+    words = {w for n in (names or []) for w in str(n).lower().split() if len(w) > 2}
+    out: list[str] = []
+    for q in picked:
+        q = (q or "").strip()
+        if not q or any(r.search(q) for r in _HARD) or any(re.search(rf"\b{re.escape(w)}\b", q.lower()) for w in words):
+            continue
+        if q.lower() not in (x.lower() for x in out):
+            out.append(q)
+    return out

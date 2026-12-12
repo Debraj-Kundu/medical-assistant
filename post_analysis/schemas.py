@@ -48,6 +48,16 @@ class CallMeta(BaseModel):
     unanswered_questions: list[str]
 
 
+class QuestionCheck(BaseModel):
+    question: str = Field(description="the question exactly as given")
+    verdict: Literal["general", "personal"] = Field(description="general: any caller could ask it about the hospital; personal: about one patient, caller or staff member")
+    general_version: Optional[str] = Field(description="for a personal question that hides a general one, that general question with every personal detail removed; else null")
+
+
+class QuestionScreen(BaseModel):
+    items: list[QuestionCheck]
+
+
 class Intent(BaseModel):
     category: Category
     evidence: str = Field(description="what the caller said that shows this intent")
