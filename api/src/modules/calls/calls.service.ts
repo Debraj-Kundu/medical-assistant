@@ -1,20 +1,32 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { FollowupsService } from '../followups/followups.module';
 import { AnalysisTrigger } from './analysis.trigger';
 import { CallEndDto } from './dto';
 
 @Injectable()
 export class CallsService {
-  constructor(private readonly prisma: PrismaService, private readonly analysis: AnalysisTrigger) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly followups: FollowupsService,
+    private readonly analysis: AnalysisTrigger,
+  ) {}
 
   async end(dto: CallEndDto) {
     const existing = await this.prisma.call.findUnique({ where: { room_name: dto.room_name }, select: { id: true } });
     if (existing) return existing;
     const started = new Date(dto.started_at);
     const ended = new Date(dto.ended_at);
-    const created = await this.prisma.call.create({
+    const kind = dto.kind ?? 'intake';
+    const call = await this.prisma.call.create({
       data: {
         room_name: dto.room_name,
+        kind,
+        caller_phone: dto.caller_phone ?? null,
+        live_details: (dto.live_details ?? undefined) as Prisma.InputJsonValue | undefined,
+        // Follow-up and interpreter calls are not enquiries: the analysis worker skips them.
+        analysis_status: kind === 'intake' || kind === 'callback' ? 'pending' : 'done',
         started_at: started,
         ended_at: ended,
         duration: Math.max(0, Math.round((ended.getTime() - started.getTime()) / 1000)),
@@ -27,8 +39,9 @@ export class CallsService {
       },
       select: { id: true },
     });
-    this.analysis.kick();
-    return created;
+    if (kind === 'intake' || kind === 'callback') this.analysis.kick();
+    if (dto.followup_id) await this.followups.complete(dto.followup_id, dto.followup_result ?? null, !!dto.is_urgent, dto.red_flag_reason ?? null);
+    return call;
   }
 
   async get(id: string) {

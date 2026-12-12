@@ -4,6 +4,7 @@ x-livekit: &livekit
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+  SIP_OUTBOUND_TRUNK_ID: ${SIP_OUTBOUND_TRUNK_ID:-}
 
 services:
   postgres:
@@ -31,6 +32,12 @@ services:
       DIRECT_URL: ${DIRECT_URL:-postgresql://veda:veda@postgres:5432/veda}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: "4000"
+      <<: *livekit
+      LIVEKIT_AGENT_NAME: veda
+      WISPR_API_KEY: ${WISPR_API_KEY:-}
+      PLIVO_WEBHOOK_KEY: ${PLIVO_WEBHOOK_KEY:-}
+      PARTNER_HOSPITALS: ${PARTNER_HOSPITALS:-}
+      COST_PER_MINUTE_INR: ${COST_PER_MINUTE_INR:-}
     ports:
       - "4000:4000"
     depends_on:
@@ -43,10 +50,11 @@ services:
       dockerfile: web/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_TYPEKIT_ID: ${NEXT_PUBLIC_TYPEKIT_ID:-}
+        NEXT_PUBLIC_DEMO_PHONE: ${NEXT_PUBLIC_DEMO_PHONE:-}
     environment:
       <<: *livekit
       LIVEKIT_AGENT_NAME: veda
-      DEMO_VIDEO_URL: ${DEMO_VIDEO_URL:-https://www.youtube.com/watch?v=PIqTsxMisb0}
     ports:
       - "3000:3000"
     depends_on:
@@ -66,6 +74,7 @@ services:
       SUPABASE_RECORDINGS_BUCKET: ${SUPABASE_RECORDINGS_BUCKET:-}
       LIVEKIT_AGENT_NAME: veda
       API_URL: http://api:4000
+      RECEPTION_PHONE: ${RECEPTION_PHONE:-}
     ports:
       - "8081:8081"
     volumes:

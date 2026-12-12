@@ -35,7 +35,15 @@ Analyse this call.
   seizure, severe allergic reaction, poisoning or overdose, suicidal thoughts, severe burns, major injury, pregnancy emergency, a very unwell child)
   or the bot gave the 108 / 112 emergency message.
 - red_flag_reason: the red flag in a few words, or null.
-- unanswered_questions: every question the caller asked that the bot could not answer from its knowledge base, in English, one per item.
+- unanswered_questions: general questions about the hospital that the bot could not answer from its knowledge base (timings, prices,
+  services, facilities, departments, insurance, parking, visiting rules), in short plain English, one per item. Staff will read these and
+  teach the answer to every future caller, so write each one as any caller could ask it:
+  never include a name, phone number, ID, date of birth, address or any other detail about the caller or patient;
+  never include questions about the caller's own case (their report, test result, bill, refund, prescription, diagnosis,
+  appointment status, records) or about a staff member's personal details. Leave those out completely. [] if none.
+- doctor_brief: only when an appointment was booked or symptoms were described, a pre-visit brief for the doctor, at most 5 short lines:
+  "Patient: <name, age or DOB, gender if known>" / "Complaint: <symptoms> for <duration>" / "Patient's words: <a short quote, translated>" /
+  "Flags: <red flags or none>" / "Asked: <questions for the doctor, or none>". No diagnosis and no advice. null otherwise.
 
 """ + _CONTEXT
 
@@ -74,3 +82,22 @@ FIRST PASS:
 {draft}
 
 """ + _CONTEXT
+
+
+SCREEN_QUESTIONS = """\
+You check questions before hospital staff see them in "Teach Veda", where they write one answer that the voice bot then gives to EVERY caller.
+So only general questions about the hospital may pass. Questions come from Indian callers and may mix English, Hindi or other languages.
+
+For each question decide:
+- "general": any caller could ask it, about timings, prices, services, departments, doctors' OPD days, facilities, insurance accepted,
+  parking, visiting rules, jobs, directions. Example: "Do you offer physiotherapy at home?"
+- "personal": it is about one person: the caller's or a patient's own report, test result, bill, refund, claim, prescription, diagnosis,
+  admission, appointment status or records; or it contains a name, phone number, ID, date of birth, address or other detail of a person;
+  or it asks a staff member's private details (personal number, home, family, salary of a named person).
+For a personal question that hides a general one, write general_version with every personal detail removed
+("Can my mother Sunita get physio at home?" -> "Do you offer physiotherapy at home?"). If nothing general is left, general_version is null.
+Never put a name, number, date or other personal detail in general_version. Return one item per question, in the same order.
+
+Questions (JSON list):
+{questions}
+"""

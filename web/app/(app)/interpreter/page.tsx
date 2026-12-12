@@ -1,0 +1,111 @@
+'use client';
+
+import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant, useTranscriptions, useVoiceAssistant } from '@livekit/components-react';
+import { useEffect, useRef, useState } from 'react';
+import { Join } from '@/lib/api';
+import { Icon, PageHeader, Pill, Wave } from '@/components/ui';
+
+const LANGS: [string, string, string][] = [
+  ['en', 'English', 'English'], ['hi', 'हिन्दी', 'Hindi'], ['bn', 'বাংলা', 'Bengali'], ['ta', 'தமிழ்', 'Tamil'], ['te', 'తెలుగు', 'Telugu'],
+  ['kn', 'ಕನ್ನಡ', 'Kannada'], ['ml', 'മലയാളം', 'Malayalam'], ['mr', 'मराठी', 'Marathi'], ['gu', 'ગુજરાતી', 'Gujarati'], ['pa', 'ਪੰਜਾਬੀ', 'Punjabi'], ['od', 'ଓଡ଼ିଆ', 'Odia'],
+];
+const name = (k: string) => LANGS.find((l) => l[0] === k)!;
+
+export default function Interpreter() {
+  const [a, setA] = useState('en');
+  const [b, setB] = useState('hi');
+  const [join, setJoin] = useState<Join | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async () => {
+    setError(null);
+    const r = await fetch(`/api/token?mode=interpreter&a=${a}&b=${b}`, { cache: 'no-store' });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) return setError(body.missing ? `Voice keys not set: ${body.missing.join(', ')}` : body.error ?? 'Could not start');
+    setJoin(body);
+  };
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex min-h-full max-w-[1100px] flex-col p-8">
+        <PageHeader eyebrow="Care" title="Doctor–patient interpreter"
+          description="The doctor and the patient each speak their own language. Veda says it again in the other’s. Medicine names, doses and numbers are kept exactly as said." />
+        {!join ? (
+          <div className="mt-10">
+            <div className="grid items-center gap-4 md:grid-cols-[1fr_auto_1fr]">
+              <LangCard who="Doctor speaks" icon="user" value={a} onChange={setA} />
+              <button onClick={() => { setA(b); setB(a); }} aria-label="Swap languages"
+                className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-border bg-white text-primary transition hover:-translate-y-0.5 hover:border-primary hover:rotate-180 active:scale-95">
+                <Icon name="swap" className="h-5 w-5" />
+              </button>
+              <LangCard who="Patient speaks" icon="user" value={b} onChange={setB} dark />
+            </div>
+            <div className="mt-8 flex flex-col items-center gap-3">
+              <button disabled={a === b} onClick={start} className="btn px-8 py-3.5 text-base"><Icon name="mic" /> Start interpreting</button>
+              <p className="text-sm text-muted-foreground">{a === b ? 'Pick two different languages.' : 'Put the device between you. Speak one at a time.'}</p>
+              {error && <p className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+            </div>
+          </div>
+        ) : (
+          <LiveKitRoom serverUrl={join.serverUrl} token={join.participantToken} connect audio onDisconnected={() => setJoin(null)} className="mt-8 flex min-h-0 flex-1 flex-col">
+            <Session a={a} b={b} onEnd={() => setJoin(null)} />
+            <RoomAudioRenderer />
+          </LiveKitRoom>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LangCard({ who, value, onChange, dark, icon }: { who: string; value: string; onChange: (v: string) => void; dark?: boolean; icon: string }) {
+  const [, native, en] = name(value);
+  return (
+    <div className={`rounded-3xl border p-6 ${dark ? 'border-forest bg-forest text-white' : 'border-border bg-white'}`}>
+      <p className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-[.14em] ${dark ? 'text-accent/80' : 'text-primary/70'}`}><Icon name={icon} className="h-3.5 w-3.5" />{who}</p>
+      <p className="mt-4 text-[42px] font-semibold leading-none tracking-tight">{native}</p>
+      <p className={`mt-1 text-sm ${dark ? 'text-white/55' : 'text-muted-foreground'}`}>{en}</p>
+      <div className="mt-5 flex flex-wrap gap-1.5">
+        {LANGS.map(([k, n]) => (
+          <button key={k} onClick={() => onChange(k)}
+            className={`rounded-full px-3 py-1 text-sm transition-colors ${k === value ? 'bg-accent font-semibold text-forest' : dark ? 'bg-white/5 text-white/70 hover:bg-white/10' : 'bg-muted text-foreground/70 hover:bg-[#e8eee3]'}`}>
+            {n}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Session({ a, b, onEnd }: { a: string; b: string; onEnd: () => void }) {
+  const { state } = useVoiceAssistant();
+  const { localParticipant } = useLocalParticipant();
+  const lines = useTranscriptions();
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), [lines]);
+  return (
+    <div className="flex min-h-[520px] flex-1 flex-col overflow-hidden rounded-3xl border border-border bg-white">
+      <div className="flex items-center gap-3 bg-forest px-5 py-3.5 text-white">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-accent" />
+        <span className="font-semibold">{name(a)[1]} ⇄ {name(b)[1]}</span>
+        <span className="text-sm capitalize text-white/55">{state}</span>
+        {state === 'speaking' && <Wave className="text-accent" bars={5} />}
+        <button onClick={onEnd} className="btn btn-danger btn-sm ml-auto">End session</button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[#fbfcfa] p-6">
+        {lines.map((l) => {
+          const spoken = l.participantInfo.identity === localParticipant.identity;
+          return (
+            <div key={l.streamInfo.id} className={`flex ${spoken ? '' : 'justify-end'}`}>
+              <div className={`max-w-[75%] rounded-3xl px-5 py-4 ${spoken ? 'rounded-bl-lg border border-border bg-white' : 'rounded-br-lg bg-accent/45'}`}>
+                <Pill tone={spoken ? 'neutral' : 'forest'}>{spoken ? 'Said' : 'Veda translated'}</Pill>
+                <p className={`mt-2 text-xl leading-snug ${spoken ? '' : 'font-semibold'}`}>{l.text}</p>
+              </div>
+            </div>
+          );
+        })}
+        {!lines.length && <p className="pt-16 text-center text-muted-foreground">Start speaking. Each line and its translation appear here.</p>}
+        <div ref={end} />
+      </div>
+    </div>
+  );
+}

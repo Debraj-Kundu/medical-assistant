@@ -42,9 +42,20 @@ class Patient(BaseModel):
 
 class CallMeta(BaseModel):
     summary: str
+    doctor_brief: Optional[str] = Field(description="pre-visit brief for the doctor, or null when no appointment was discussed")
     is_urgent: bool
     red_flag_reason: Optional[str]
     unanswered_questions: list[str]
+
+
+class QuestionCheck(BaseModel):
+    question: str = Field(description="the question exactly as given")
+    verdict: Literal["general", "personal"] = Field(description="general: any caller could ask it about the hospital; personal: about one patient, caller or staff member")
+    general_version: Optional[str] = Field(description="for a personal question that hides a general one, that general question with every personal detail removed; else null")
+
+
+class QuestionScreen(BaseModel):
+    items: list[QuestionCheck]
 
 
 class Intent(BaseModel):
@@ -91,6 +102,7 @@ class EnquiryDraft(BaseModel):
 class Analysis(BaseModel):
     patient: Patient
     summary: str
+    doctor_brief: Optional[str]
     is_urgent: bool
     red_flag_reason: Optional[str]
     unanswered_questions: list[str]

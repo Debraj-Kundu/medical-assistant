@@ -11,6 +11,12 @@ services:
     buildCommand: cd web && npm ci --include=dev && npm run build
     startCommand: cd web && npm start
     envVars:
+      - key: SIP_OUTBOUND_TRUNK_ID
+        sync: false
+      - key: NEXT_PUBLIC_TYPEKIT_ID
+        sync: false
+      - key: NEXT_PUBLIC_DEMO_PHONE
+        sync: false
       - key: NODE_VERSION
         value: "22"
       - key: NEXT_TELEMETRY_DISABLED
@@ -31,8 +37,6 @@ services:
         sync: false
       - key: SARVAM_API_KEY
         sync: false
-      - key: DEMO_VIDEO_URL
-        value: https://www.youtube.com/watch?v=PIqTsxMisb0
 
   # NestJS + Prisma. Migrates and seeds the database during the build, so start-up is fast.
   - type: web
@@ -44,6 +48,28 @@ services:
     startCommand: cd api && node dist/main.js
     healthCheckPath: /health
     envVars:
+      - key: LIVEKIT_AGENT_NAME
+        value: "veda"
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SIP_OUTBOUND_TRUNK_ID
+        sync: false
+      - key: WISPR_API_KEY
+        sync: false
+      - key: PLIVO_WEBHOOK_KEY
+        sync: false
+      - key: PARTNER_HOSPITALS
+        sync: false
+      - key: COST_PER_MINUTE_INR
+        value: "3.75"
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL # Supabase transaction pooler (6543) + ?pgbouncer=true
@@ -70,6 +96,10 @@ services:
     dockerfilePath: ./live_analysis/Dockerfile
     dockerContext: .
     envVars:
+      - key: SIP_OUTBOUND_TRUNK_ID
+        sync: false
+      - key: RECEPTION_PHONE
+        sync: false
       - key: LIVEKIT_AGENT_NAME
         value: veda
       - key: API_URL # https://<veda-api>.onrender.com

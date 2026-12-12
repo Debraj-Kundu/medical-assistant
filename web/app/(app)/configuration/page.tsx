@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, ApiError, FieldErrors, label } from '@/lib/api';
-import { Skeleton, useAfter, WakeNotice } from '@/components/Loading';
+import { PageHeader } from '@/components/ui';
 
 const TABS = {
   Identity: ['bot_name', 'hospital_name'],
@@ -14,8 +14,6 @@ export default function Configuration() {
   const [tab, setTab] = useState<keyof typeof TABS>('Messages');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const waking = useAfter(!values, 5000);
 
   useEffect(() => {
     api<Record<string, string>>('/v1/configuration').then(setValues).catch((e) => setNotice({ ok: false, text: e.message }));
@@ -34,37 +32,29 @@ export default function Configuration() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
-      <h1 className="text-xl font-semibold">Configuration</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        What Veda says. <code>{'{bot_name}'}</code> and <code>{'{hospital_name}'}</code> are filled in automatically.
-      </p>
-      <nav className="mt-6 flex gap-1 border-b border-border text-sm">
+    <div className="h-full overflow-y-auto"><div className="mx-auto max-w-3xl p-8">
+      <PageHeader eyebrow="Settings" title="Configuration"
+        description={<>What Veda says on every call. <code className="rounded bg-muted px-1">{'{bot_name}'}</code> and <code className="rounded bg-muted px-1">{'{hospital_name}'}</code> are filled in for you.</>} />
+      <nav className="mt-6 flex w-fit gap-1 rounded-full bg-muted p-1 text-sm">
         {(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-4 py-2 ${tab === t ? 'border-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{t}</button>
+            className={`rounded-full px-4 py-1.5 font-medium ${tab === t ? 'bg-white shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{t}</button>
         ))}
       </nav>
-      {notice && <p className={`mt-4 rounded-md border p-3 text-sm ${notice.ok ? 'border-primary/50 text-primary' : 'border-destructive/50 text-destructive'}`}>{notice.text}</p>}
-      {!values && (
-        <div aria-busy aria-label="Loading configuration" className="mt-6 space-y-5">
-          {(waking || notice) && <WakeNotice />}
-          {[0, 1, 2].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-3 w-32" /><Skeleton className="h-20 w-full" /></div>)}
-        </div>
-      )}
+      {notice && <p className={`mt-4 rounded-2xl p-4 text-sm ${notice.ok ? 'bg-ok/5 text-ok' : 'bg-destructive/5 text-destructive'}`}>{notice.text}</p>}
       {values && (
-        <form onSubmit={save} className="mt-6 space-y-5">
+        <form onSubmit={save} className="mt-6 space-y-5 rounded-2xl border border-border p-6">
           {TABS[tab].map((k) => (
             <label key={k} className="block text-sm">
-              <span className="text-xs text-muted-foreground">{label(k)}</span>
+              <span className="text-sm font-semibold">{label(k)}</span>
               <textarea className="mt-1" rows={k.endsWith('_name') ? 1 : 3} required maxLength={2000}
                 value={values[k] ?? ''} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
               {errors[k] && <span className="mt-1 block text-xs text-destructive">{errors[k]}</span>}
             </label>
           ))}
-          <button className="btn btn-primary">Save</button>
+          <button className="btn">Save changes</button>
         </form>
       )}
-    </div>
+    </div></div>
   );
 }

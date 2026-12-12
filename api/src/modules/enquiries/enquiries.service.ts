@@ -4,9 +4,19 @@ import { completenessErrors, validateEdit } from '../../common/validation';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { ListQueryDto } from './dto';
+import { dictate } from './dictate';
 import { buildSubmission, EnquiryPayload } from './submission';
 
 type Json = Record<string, any>;
+const FIELDS: Record<string, string[]> = {
+  book_appointment: ['symptoms', 'duration', 'department_or_doctor', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
+  reschedule_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'new_preferred_date', 'new_preferred_time', 'reason', 'branch_state', 'branch_city'],
+  cancel_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'reason', 'branch_state', 'branch_city'],
+  test_prices: ['tests_asked', 'answer_given'],
+  hospital_timings: ['asked_about', 'answer_given'],
+  jobs: ['role_interested', 'experience', 'answer_given'],
+  general_enquiry: ['question', 'answer_given'],
+};
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 type InboxRow = {
   call_id: string; enquiry_id: string | null; enquiry_ref: string | null; patient_name: string | null; mobile_number: string | null;
@@ -25,6 +35,7 @@ export class EnquiriesService {
   // ponytail: builds the inbox in memory from the latest 500 calls; move filters into SQL past that.
   async list(q: ListQueryDto) {
     const calls = await this.prisma.call.findMany({
+      where: { kind: { in: ['intake', 'callback'] } },
       orderBy: [{ is_urgent: 'desc' }, { created_at: 'desc' }],
       take: 500,
       include: { enquiries: { orderBy: [{ created_at: 'asc' }, { enquiry_ref: 'asc' }] } },
@@ -132,5 +143,11 @@ export class EnquiriesService {
     });
     if (!count) throw new ConflictException('already submitted');
     return submission;
+  }
+
+  async dictate(id: string, body: Record<string, unknown>) {
+    const enquiry = await this.load(id);
+    if (enquiry.status === 'submitted') throw new ConflictException('a submitted enquiry can no longer be edited');
+    return dictate(enquiry.category, FIELDS[enquiry.category] ?? [], body);
   }
 }
