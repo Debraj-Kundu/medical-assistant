@@ -15,6 +15,7 @@ from livekit.plugins import cartesia, noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
+import keys
 import spool
 from agents import CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, trigger_emergency
 from live import LiveCopilot
@@ -236,17 +237,18 @@ async def entrypoint(ctx: JobContext) -> None:
     # Each part has a backup, so one provider failing mid-call does not drop the patient:
     # Sarvam -> OpenAI for speech-to-text (Sarvam detects the language and handles Hinglish; Cartesia's STT cannot), gpt-4.1 -> gpt-4.1-mini for the model.
     vad = ctx.proc.userdata["vad"]
-    voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
     # Voice: Cartesia sonic-3 first (fastest), then Sarvam, then OpenAI. Without CARTESIA_API_KEY Sarvam leads.
-    lead = None
-    if os.getenv("CARTESIA_API_KEY"):
-        code, vid = cartesia_voice(state.language or "en")
-        lead = cartesia.TTS(model="sonic-3", language=code, voice=vid, sample_rate=24000)
+    # Several keys per provider (comma separated) take turns call by call; the rest back up the first (keys.py).
+    sarvam_keys = keys.rotated("SARVAM_API_KEY")
+    code, vid = cartesia_voice(state.language or "en")
+    cartesia_voices = [cartesia.TTS(api_key=k, model="sonic-3", language=code, voice=vid, sample_rate=24000)
+                       for k in keys.rotated("CARTESIA_API_KEY")]
+    sarvam_voices = [sarvam.TTS(api_key=k, model="bulbul:v3", speaker="priya", speech_sample_rate=24000) for k in sarvam_keys]
     temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
         vad=vad,
         stt=lk_stt.FallbackAdapter(
-            [sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
+            [*(sarvam.STT(api_key=k, model="saaras:v3", mode="transcribe", language="unknown") for k in sarvam_keys),
              openai.STT(model="gpt-4o-mini-transcribe", detect_language=True)],
             vad=vad,
         ),
@@ -254,7 +256,7 @@ async def entrypoint(ctx: JobContext) -> None:
             [openai.LLM(model="gpt-4.1", temperature=temperature), openai.LLM(model="gpt-4.1-mini", temperature=temperature)],
             attempt_timeout=8.0,
         ),
-        tts=lk_tts.FallbackAdapter([*([lead] if lead else []), voice, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
+        tts=lk_tts.FallbackAdapter([*cartesia_voices, *sarvam_voices, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
         user_away_timeout=12.0,
         # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
@@ -267,10 +269,11 @@ async def entrypoint(ctx: JobContext) -> None:
     ))
 
     def speak_in(lang: str) -> None:
-        voice.update_options(target_language_code=f"{lang}-IN")
-        if lead:
-            code, vid = cartesia_voice(lang)
-            lead.update_options(language=code, voice=vid)
+        for v in sarvam_voices:
+            v.update_options(target_language_code=f"{lang}-IN")
+        code, vid = cartesia_voice(lang)
+        for v in cartesia_voices:
+            v.update_options(language=code, voice=vid)
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
