@@ -28,8 +28,8 @@ RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPA
 SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia has no voice of its
-# own, so it uses the Hindi voice (sonic-3 voices speak any of their languages).
+# Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
+# voice (sonic-3 voices speak any of their languages).
 CARTESIA_VOICES = {
     "en": "86faee7e-bf54-4293-bd90-076138544609",
     "hi": "e6b71342-48f1-4c70-a13a-d197b176ff24",
@@ -39,6 +39,7 @@ CARTESIA_VOICES = {
     "ml": "ae823354-f9be-4aef-8543-f569644136b4",
     "mr": "07bc462a-c644-49f1-baf7-82d5599131be",
     "pa": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
+    "od": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
     "ta": "96e6974d-57a9-4325-89c8-43f065f8bd95",
     "te": "cf061d8b-a752-4865-81a2-57570a6e0565",
     "ur": "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc",
