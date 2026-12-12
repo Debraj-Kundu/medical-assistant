@@ -4,7 +4,8 @@ The caller may speak English, Hindi (Devanagari or romanised) or Hinglish.
 
 For every line, return its seq and an accurate, literal English translation (copy English lines unchanged).
 Keep names, numbers, dates and medical words exactly as said. Do not summarise or add anything.
-Also return the call language: "en" if the caller spoke only English, "hi" if mainly Hindi, "mixed" for Hinglish or both.
+Also return the call language: the caller's main language as a code: "en" English, "hi" Hindi, "bn" Bengali, "ta" Tamil, "te" Telugu,
+"kn" Kannada, "ml" Malayalam, "mr" Marathi, "gu" Gujarati, "pa" Punjabi, "od" Odia; "mixed" for Hinglish or a mix of languages.
 
 TRANSCRIPT (seq | speaker | text):
 {transcript}

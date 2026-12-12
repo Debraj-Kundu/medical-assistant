@@ -77,7 +77,8 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       else setNotice({ ok: true, text: 'Follow-up call started. Track it on the Follow-ups page.' });
     });
 
-  const siblings = call.enquiries.filter((e) => e.id !== enquiryId);
+  // The hospital only ever sees submitted enquiries, so it must not get links to drafts from the same call.
+  const siblings = call.enquiries.filter((e) => e.id !== enquiryId && (mode !== 'hospital' || e.status === 'submitted'));
 
   return (
     <div className="mx-auto max-w-4xl p-8">

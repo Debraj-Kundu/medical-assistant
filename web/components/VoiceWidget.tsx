@@ -11,7 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 type Conn = { serverUrl: string; participantToken: string };
-type Ended = { seconds: number; failed?: string };
+type Ended = { seconds: number; failed?: string; last?: string };
 
 const AGENT_JOIN_MS = 15_000;
 
@@ -39,6 +39,7 @@ export default function VoiceWidget() {
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState<Ended | null>(null);
   const startedAt = useRef(0);
+  const lastLine = useRef('');
 
   // Any page can open the widget: window.dispatchEvent(new Event('veda:open')).
   useEffect(() => {
@@ -65,6 +66,7 @@ export default function VoiceWidget() {
       if (r.status === 503) return setMissing(body.missing);
       if (!r.ok) return setError('Could not start the call. Please try again in a moment.');
       startedAt.current = Date.now();
+      lastLine.current = '';
       setConn(body);
     } catch (e) {
       setError((e as Error).name === 'TimeoutError' ? 'The server is taking too long to answer. Check your internet and try again.' : 'Could not reach the server. Check your internet and try again.');
@@ -75,7 +77,7 @@ export default function VoiceWidget() {
 
   const finish = (failed?: string) => {
     setConn(null);
-    setEnded({ seconds: Math.round((Date.now() - startedAt.current) / 1000), failed });
+    setEnded({ seconds: Math.round((Date.now() - startedAt.current) / 1000), failed, last: lastLine.current || undefined });
   };
 
   const disabled = !!missing?.length;
@@ -98,7 +100,7 @@ export default function VoiceWidget() {
               onError={() => finish('The connection dropped. Please start the call again.')}
               onMediaDeviceFailure={() => finish('The microphone stopped working. Check it and start the call again.')}
               className="flex min-h-0 flex-1 flex-col">
-              <CallPanel onEnd={() => finish()} onFail={finish} />
+              <CallPanel onEnd={() => finish()} onFail={finish} onAgentLine={(t) => (lastLine.current = t)} />
               <RoomAudioRenderer />
             </LiveKitRoom>
           ) : ended ? (
@@ -110,6 +112,9 @@ export default function VoiceWidget() {
                   {ended.failed ?? `${Math.floor(ended.seconds / 60)}m ${String(ended.seconds % 60).padStart(2, '0')}s · Veda has passed your details to the hospital team. They will call you if anything is needed.`}
                 </p>
               </div>
+              {ended.last && !ended.failed && (
+                <p className="w-full rounded-2xl rounded-bl-md bg-muted px-3.5 py-2.5 text-left text-sm"><span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Veda said</span>{ended.last}</p>
+              )}
               <button onClick={start} disabled={busy} className="btn">{busy ? 'Connecting…' : ended.failed ? 'Try again' : 'Start a new call'}</button>
             </div>
           ) : (
@@ -132,7 +137,7 @@ export default function VoiceWidget() {
   );
 }
 
-export function CallPanel({ onEnd, onFail }: { onEnd: () => void; onFail?: (msg: string) => void }) {
+export function CallPanel({ onEnd, onFail, onAgentLine }: { onEnd: () => void; onFail?: (msg: string) => void; onAgentLine?: (text: string) => void }) {
   const { state, audioTrack, agent } = useVoiceAssistant();
 
   // If Veda never joins (agent down or busy), say so instead of leaving the caller in a silent room.
@@ -150,7 +155,10 @@ export function CallPanel({ onEnd, onFail }: { onEnd: () => void; onFail?: (msg:
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [lines]);
+    // Remember Veda's latest words, so the end card can still show them (for example the 108 / 112 advice).
+    const last = [...lines].reverse().find((l) => l.participantInfo.identity !== localParticipant.identity && l.text.trim());
+    if (last) onAgentLine?.(last.text);
+  }, [lines, localParticipant.identity, onAgentLine]);
 
   return (
     <>

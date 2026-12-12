@@ -52,7 +52,9 @@ async def analyse(lines: list[dict]) -> dict:
     english = {t["seq"]: t["content_en"] for t in translation.get("lines", [])}
     speaker = {"user": "caller", "assistant": "bot"}
     transcript_en = "\n".join(f'{l["seq"]} | {speaker[l["role"]]} | {english.get(l["seq"], l["content"])}' for l in lines)
-    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+    # Weekday + ISO date in India time, so "next Monday" and OPD-day checks resolve correctly.
+    now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today = f"{now:%A}, {now.date().isoformat()}"
     base = {"transcript_en": transcript_en, "today": today}
 
     first = await _run(

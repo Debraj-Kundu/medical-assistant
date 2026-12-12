@@ -27,7 +27,7 @@ class TranslatedLine(BaseModel):
 
 
 class Translation(BaseModel):
-    language: Literal["en", "hi", "mixed"]
+    language: Literal["en", "hi", "bn", "ta", "te", "kn", "ml", "mr", "gu", "pa", "od", "mixed"]
     lines: list[TranslatedLine]
 
 
