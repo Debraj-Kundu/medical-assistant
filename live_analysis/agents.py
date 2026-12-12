@@ -68,7 +68,8 @@ class CallState:
     expressive: bool = False  # Cartesia leads the voice: the model may add emotion and pause tags (stripped from text)
     stuck: int = 0  # how many replies in a row repeated the previous question
     unclear: int = 0  # times Veda could not understand the caller (note_unclear)
-    looked_up: bool = False
+    looked_up: tuple | None = None  # the (mobile, dob) last looked up
+    unclear_now: bool = False  # note_unclear was called while answering the latest turn
     replied_in: str = ""  # the language Veda was last told to reply in
     digits: str = ""  # a mobile number the caller is giving in parts ("98853" ... "87136")
     digit_wait: asyncio.Task | None = None
@@ -115,6 +116,11 @@ NUMBER_WORDS = re.compile(r"number|mobile|phone|contact|नंबर|नम्�
                           r"மொபைல்|নম্বর|মোবাইল|નંબર|મોબાઇલ|ਨੰਬਰ|ਮੋਬਾਈਲ|നമ്പർ|മൊബൈൽ|ନମ୍ବର|ମୋବାଇଲ|نمبر|موبائل", re.I)
 
 
+# A question that also asks a date or an age: its digits may be a date ("15 3 1985"), so they are never held as half a number.
+DATE_WORDS = re.compile(r"birth|date|age\b|year|जन्म|उम्र|तारीख|తేది|పుట్టిన|వయస్సు|ಜನ್ಮ|ವಯಸ್ಸು|பிறந்த|வயது|জন্ম|বয়স|જન્મ|ઉંમર|"
+                        r"ਜਨਮ|ਉਮਰ|ജനന|വയസ്സ്|ଜନ୍ମ|ବୟସ|پیدائش|عمر", re.I)
+
+
 def last_language(text: str, detected: str) -> str:
     """The language of the caller's LAST words. A caller who mixes ("... मुझे appointment चाहिए ... నాకు రేపు కావాలి")
     is answered in the language they ended in; the detector gives one label for the whole sentence."""
@@ -150,6 +156,11 @@ class CoreAgent(Agent):
     async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
         """Guards that run before every reply, in code, so no prompt wording can make Veda loop."""
         s = self.state
+        # note_unclear counts tries IN A ROW: a turn Veda understood resets it, so a caller who was unclear early on and
+        # then finished normally is thanked and ended, not sent to reception.
+        if not s.unclear_now:
+            s.unclear = 0
+        s.unclear_now = False
         if s.digit_wait:
             s.digit_wait.cancel()
             s.digit_wait = None
@@ -160,7 +171,7 @@ class CoreAgent(Agent):
         #    talks over the second half or reads back half a number.
         digits = "".join(str(unicodedata.digit(c)) for c in text if unicodedata.digit(c, None) is not None)
         words = [w for w in re.split(r"[\s,.\-]+", text) if w and not any(unicodedata.digit(c, None) is not None for c in w)]
-        asked_number = bool(said) and NUMBER_WORDS.search(said[-1] or "")
+        asked_number = bool(said) and NUMBER_WORDS.search(said[-1] or "") and not DATE_WORDS.search(said[-1] or "")
         if digits and len(words) <= 4 and (s.digits or (asked_number and len(digits) >= 3)):
             s.digits += digits
             if len(s.digits) < 10:
@@ -355,6 +366,7 @@ class VedaAgent(CoreAgent):
         """Call this every time you cannot understand what the caller said or wants (unclear words, no clear request,
         they say you misunderstood). On the third time the caller is passed to reception."""
         self.state.unclear += 1
+        self.state.unclear_now = True
         if self.state.unclear >= 3:
             return await self.transfer_to_reception(ctx, "could not understand the caller after three tries")
         return "Noted. Apologise briefly and ask again in simpler words, or offer two short choices (for example: a health problem, or a question)."
@@ -376,9 +388,9 @@ class VedaAgent(CoreAgent):
             mobile_number: The mobile number as digits.
             date_of_birth: The patient's date of birth as YYYY-MM-DD.
         """
-        if self.state.looked_up:  # once per call: a second lookup is a loop
+        if self.state.looked_up == (mobile_number, date_of_birth):  # same details again is a loop; corrected details are not
             return "Already looked up. Carry on."
-        self.state.looked_up = True
+        self.state.looked_up = (mobile_number, date_of_birth)
         r = await backend.get("/v1/patients/verify", {"mobile": mobile_number, "dob": date_of_birth})
         nxt = " Next, at reception: call the matching transfer tool now; the desk asks the rest." if isinstance(self, IntakeAgent) else ""
         if not r or not r.get("verified"):

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { FieldErrors, label, Patient, Payload } from '@/lib/api';
-import { CATEGORY_FIELDS, fieldKind, GENDERS, maxLen, STATES, todayIst } from '@/lib/fields';
+import { CATEGORY_FIELDS, CHOICES, fieldKind, futureDate, GENDERS, maxLen, STATES, todayIst } from '@/lib/fields';
 import Dictate from './Dictate';
 
 type Props = {
@@ -90,7 +90,13 @@ export default function EditForm({ enquiryId, category, patient, payload, errors
         {STATES.map((s) => <option key={s}>{s}</option>)}
       </select>
     );
-    if (kind === 'date') return <input type="date" value={value} onChange={on} min={k.startsWith('existing') ? undefined : today} />;
+    if (kind === 'choice') return (
+      <select value={value} onChange={on}>
+        <option value="">Not given</option>
+        {CHOICES[k].map((c) => <option key={c} value={c}>{label(c)}</option>)}
+      </select>
+    );
+    if (kind === 'date') return <input type="date" value={value} onChange={on} min={futureDate(k) ? today : undefined} />;
     if (kind === 'time') return <input type="time" value={value} onChange={on} min={k.startsWith('existing') ? undefined : '09:00'} max={k.startsWith('existing') ? undefined : '21:00'} />;
     if (kind === 'list') return <textarea rows={3} value={value} onChange={on} placeholder="One per line" />;
     if (kind === 'long') return <textarea rows={2} value={value} onChange={on} maxLength={maxLen(k)} />;

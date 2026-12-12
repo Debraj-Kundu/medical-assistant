@@ -90,6 +90,45 @@ class Escalation(unittest.IsolatedAsyncioTestCase):
         await agents.VedaAgent.end_call(a, None)
         self.assertEqual(len(moved), 1)
 
+    async def test_unclear_resets_after_an_understood_turn(self):
+        a, st = make()
+        moved = []
+
+        async def fake_transfer(ctx, reason):
+            moved.append(reason)
+        a.transfer_to_reception = fake_transfer
+        await a.note_unclear(None)
+        await a.note_unclear(None)
+        c = ctx("Sorry, could you say that again?")
+        await a.on_user_turn_completed(c, c.add_message(role="user", content="sorry, I want to see a doctor for knee pain"))  # after the turn that called note_unclear
+        c2 = ctx("Which knee?")
+        await a.on_user_turn_completed(c2, c2.add_message(role="user", content="the left one"))  # understood: no note_unclear
+        self.assertEqual(st.unclear, 0)
+        hung = []
+        agents._hang_up_after_reply = lambda ctx: hung.append(True)
+        await agents.VedaAgent.end_call(a, None)
+        self.assertEqual(hung, [True])
+        self.assertEqual(moved, [])  # finished normally: thanked and ended, not sent to reception
+
+    async def test_date_digits_are_not_held_as_a_number(self):
+        a, st = make()
+        c = ctx("Thank you. Could you tell me your mobile number? And your date of birth?")
+        await a.on_user_turn_completed(c, c.add_message(role="user", content="15 3 1985"))
+        self.assertEqual(st.digits, "")
+
+    async def test_corrected_details_can_be_looked_up_again(self):
+        a, st = make()
+        calls = []
+
+        async def fake_get(path, params):
+            calls.append(params)
+            return {"verified": False}
+        agents.backend.get = fake_get
+        await a.lookup_patient(None, "9876543210", "1985-03-05")
+        await a.lookup_patient(None, "9876543210", "1985-03-05")
+        await a.lookup_patient(None, "9876543210", "1985-05-03")
+        self.assertEqual(len(calls), 2)
+
     async def test_reception_must_hand_over_before_ending(self):
         a, st = make()
         r = await a.end_call(None)

@@ -26,7 +26,7 @@ CATEGORY_FIELDS: dict[str, list[str]] = {
     "jobs": ["role_interested", "experience", "answer_given"],
     "general_enquiry": ["question", "answer_given"],
 }
-MEDICAL = {"book_appointment", "reschedule_appointment", "cancel_appointment"}
+MEDICAL = {"book_appointment"}  # enquiry_type "medical"; Insights splits medical/admin on it, so it stays as before
 
 
 class TranslatedLine(BaseModel):
