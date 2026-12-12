@@ -17,7 +17,7 @@ import backend
 import redflags
 import keys
 import spool
-from agents import (LANGUAGE_NAMES, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting,
+from agents import (LANGUAGE_NAMES, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, returning_greeting, clean,
                     trigger_emergency)
 from live import LiveCopilot
 
@@ -251,8 +251,10 @@ async def entrypoint(ctx: JobContext) -> None:
     # Several keys per provider (comma separated) take turns call by call; the rest back up the first (keys.py).
     sarvam_keys = keys.rotated("SARVAM_API_KEY")
     code, vid = cartesia_voice(state.language or "en")
-    cartesia_voices = [cartesia.TTS(api_key=k, model="sonic-3", language=code, voice=vid, sample_rate=24000)
+    # speed 0.95: a touch unhurried for older callers; emotion and pauses come per sentence from the model's tags.
+    cartesia_voices = [cartesia.TTS(api_key=k, model="sonic-3", language=code, voice=vid, sample_rate=24000, speed=0.95)
                        for k in keys.rotated("CARTESIA_API_KEY")]
+    state.expressive = bool(cartesia_voices) and kind != "interpreter"
     sarvam_voices = [sarvam.TTS(api_key=k, model="bulbul:v3", speaker="priya", speech_sample_rate=24000) for k in sarvam_keys]
     temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
@@ -314,7 +316,7 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_item(event) -> None:
         item = event.item
         if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
-            state.copilot.add_line("assistant", item.text_content)
+            state.copilot.add_line("assistant", clean(item.text_content))
 
     # Silence: after 12 s of nobody speaking, ask once; if still silent after another 12 s, close the call politely.
     away = {"asked": False}
@@ -342,7 +344,7 @@ async def entrypoint(ctx: JobContext) -> None:
             if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
                 continue
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
-            lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
+            lines.append({"role": item.role, "content": clean(item.text_content), "start_ms": start_ms})
         await post_call({
             "room_name": ctx.room.name,
             "kind": kind,

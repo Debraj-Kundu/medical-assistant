@@ -1,4 +1,5 @@
 import asyncio
+import re
 import logging
 import os
 from dataclasses import dataclass, field
@@ -60,6 +61,7 @@ class CallState:
     agents_visited: list[str] = field(default_factory=list)
     returning: dict = field(default_factory=dict)  # caller ID: this number's calls in the last 7 days (API /v1/calls/recent)
     priority: str | None = None
+    expressive: bool = False  # Cartesia leads the voice: the model may add emotion and pause tags (stripped from text)
 
     def line(self, key: str) -> str:
         return LINES.get(self.language, LINES["en"])[key] or LINES["en"][key]
@@ -68,9 +70,33 @@ class CallState:
         return LINES.get(self.language, {}).get("emergency") or self.messages["emergency_message"]
 
 
+VOICE_TAG = re.compile(r"<\s*/?\s*(?:emotion|break|speed|volume)\b[^>]*>|\[(?:laughter|laughs?)\]", re.I)
+
+
+def clean(text: str) -> str:
+    return re.sub(r"\s{2,}", " ", VOICE_TAG.sub("", text)).strip()
+
+
+async def strip_voice_tags(text):
+    """Remove voice tags from a text stream, holding back a tag that is split across chunks."""
+    held = ""
+    async for chunk in text:
+        s = held + str(chunk)
+        held = ""
+        cut = max(s.rfind("<"), s.rfind("["))
+        if cut != -1 and ">" not in s[cut:] and "]" not in s[cut:]:
+            held, s = s[cut:], s[:cut]
+        out = VOICE_TAG.sub("", s)
+        if out:
+            yield chunk if out == str(chunk) else out
+    if held:
+        yield VOICE_TAG.sub("", held)
+
+
 def _shared(state: CallState) -> str:
     m = state.messages
-    return (prompts.IDENTITY + prompts.LANGUAGE + prompts.SCOPE + prompts.EMERGENCY).format(today=state.today, **m)
+    voice = prompts.SPEAKING + (prompts.EXPRESSIVE if state.expressive else "")
+    return (prompts.IDENTITY + prompts.LANGUAGE + voice + prompts.SCOPE + prompts.EMERGENCY).format(today=state.today, **m)
 
 
 def _hang_up_after_reply(ctx: RunContext) -> None:
@@ -80,6 +106,10 @@ def _hang_up_after_reply(ctx: RunContext) -> None:
 
 class CoreAgent(Agent):
     """Tools every calling agent has: the emergency path and hanging up."""
+
+    def transcription_node(self, text, model_settings):
+        # Voice tags (<emotion .../>, <break .../>) go to Cartesia but never into what the caller or staff read.
+        return Agent.default.transcription_node(self, strip_voice_tags(text), model_settings)
 
     def __init__(self, state: CallState, instructions: str, chat_ctx=None, tools=None) -> None:
         state.agents_visited.append(type(self).__name__)
