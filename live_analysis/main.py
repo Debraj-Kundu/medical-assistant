@@ -11,7 +11,7 @@ from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
 from livekit.agents import inference, llm as lk_llm, stt as lk_stt, tts as lk_tts
 from livekit.agents.voice import room_io
-from livekit.plugins import noise_cancellation, openai, sarvam, silero
+from livekit.plugins import cartesia, noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
@@ -26,6 +26,28 @@ RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPA
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
 SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia has no voice of its
+# own, so it uses the Hindi voice (sonic-3 voices speak any of their languages).
+CARTESIA_VOICES = {
+    "en": "86faee7e-bf54-4293-bd90-076138544609",
+    "hi": "e6b71342-48f1-4c70-a13a-d197b176ff24",
+    "bn": "d23ab7c3-2d90-4e26-aab9-a06766086ef7",
+    "gu": "5ef8514d-954b-4f57-a8c8-c211c0dba93a",
+    "kn": "e8e5fffb-252c-436d-b842-8879b84445b6",
+    "ml": "ae823354-f9be-4aef-8543-f569644136b4",
+    "mr": "07bc462a-c644-49f1-baf7-82d5599131be",
+    "pa": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
+    "ta": "96e6974d-57a9-4325-89c8-43f065f8bd95",
+    "te": "cf061d8b-a752-4865-81a2-57570a6e0565",
+    "ur": "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc",
+}
+CARTESIA_CODES = {"od": "or"}
+
+
+def cartesia_voice(lang: str) -> tuple[str, str]:
+    """(Cartesia language code, voice id) for one of our language codes."""
+    return CARTESIA_CODES.get(lang, lang), CARTESIA_VOICES.get(lang, CARTESIA_VOICES["hi"])
 
 # Render (and most hosts) tell a web service which port to bind through $PORT. 8081 is the local default.
 HEALTH_PORT = int(os.getenv("PORT", "8081"))
@@ -212,9 +234,14 @@ async def entrypoint(ctx: JobContext) -> None:
             log.exception("egress failed to start; call continues without a recording")
 
     # Each part has a backup, so one provider failing mid-call does not drop the patient:
-    # Sarvam -> OpenAI for speech-to-text and voice, gpt-4.1 -> gpt-4.1-mini for the model.
+    # Sarvam -> OpenAI for speech-to-text (Sarvam detects the language and handles Hinglish; Cartesia's STT cannot), gpt-4.1 -> gpt-4.1-mini for the model.
     vad = ctx.proc.userdata["vad"]
     voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
+    # Voice: Cartesia sonic-3 first (fastest), then Sarvam, then OpenAI. Without CARTESIA_API_KEY Sarvam leads.
+    lead = None
+    if os.getenv("CARTESIA_API_KEY"):
+        code, vid = cartesia_voice(state.language or "en")
+        lead = cartesia.TTS(model="sonic-3", language=code, voice=vid, sample_rate=24000)
     temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
         vad=vad,
@@ -227,7 +254,7 @@ async def entrypoint(ctx: JobContext) -> None:
             [openai.LLM(model="gpt-4.1", temperature=temperature), openai.LLM(model="gpt-4.1-mini", temperature=temperature)],
             attempt_timeout=8.0,
         ),
-        tts=lk_tts.FallbackAdapter([voice, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
+        tts=lk_tts.FallbackAdapter([*([lead] if lead else []), voice, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
         user_away_timeout=12.0,
         # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
@@ -238,6 +265,12 @@ async def entrypoint(ctx: JobContext) -> None:
         # Background noise filter: the phone-tuned model for SIP callers, the general one for the browser.
         noise_cancellation=noise_cancellation.BVCTelephony() if phone_call else noise_cancellation.BVC(),
     ))
+
+    def speak_in(lang: str) -> None:
+        voice.update_options(target_language_code=f"{lang}-IN")
+        if lead:
+            code, vid = cartesia_voice(lang)
+            lead.update_options(language=code, voice=vid)
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
@@ -254,9 +287,9 @@ async def entrypoint(ctx: JobContext) -> None:
             if kind == "interpreter":
                 a, b = state.interpreter_langs
                 target = b if language == a else a
-                voice.update_options(target_language_code=f"{target}-IN")
+                speak_in(target)
             else:
-                voice.update_options(target_language_code=f"{language}-IN")
+                speak_in(language)
         state.copilot.add_line("user", event.transcript)
         if kind != "interpreter":
             hit = redflags.find(event.transcript)

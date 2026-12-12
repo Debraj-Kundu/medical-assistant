@@ -76,6 +76,7 @@ services:
       LIVEKIT_AGENT_NAME: veda
       API_URL: http://api:4000
       RECEPTION_PHONE: ${RECEPTION_PHONE:-}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
       AGENT_API_KEY: ${AGENT_API_KEY:-}
     ports:
       - "8081:8081"

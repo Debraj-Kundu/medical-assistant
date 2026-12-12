@@ -98,6 +98,8 @@ services:
     dockerfilePath: ./live_analysis/Dockerfile
     dockerContext: .
     envVars:
+      - key: CARTESIA_API_KEY
+        sync: false
       - key: AGENT_API_KEY
         sync: false
       - key: SIP_OUTBOUND_TRUNK_ID
