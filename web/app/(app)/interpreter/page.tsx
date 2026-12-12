@@ -1,6 +1,6 @@
 'use client';
 
-import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant, useTranscriptions, useVoiceAssistant } from '@livekit/components-react';
+import { LiveKitRoom, RoomAudioRenderer, useRoomContext, useVoiceAssistant } from '@livekit/components-react';
 import { useEffect, useRef, useState } from 'react';
 import { Join } from '@/lib/api';
 import { Icon, PageHeader, Pill, Wave } from '@/components/ui';
@@ -76,34 +76,58 @@ function LangCard({ who, value, onChange, dark, icon }: { who: string; value: st
   );
 }
 
+type Line = { kind: 'said' | 'translated'; speaker: 'doctor' | 'patient'; text: string };
+
 function Session({ a, b, onEnd }: { a: string; b: string; onEnd: () => void }) {
   const { state } = useVoiceAssistant();
-  const { localParticipant } = useLocalParticipant();
-  const lines = useTranscriptions();
+  const room = useRoomContext();
+  const [lines, setLines] = useState<Line[]>([]);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), [lines]);
+
+  // The agent labels every line Doctor or Patient (from the language spoken) and sends it on this topic.
+  useEffect(() => {
+    room.registerTextStreamHandler('veda.interpreter', async (reader) => {
+      try {
+        const line = JSON.parse(await reader.readAll()) as Line;
+        setLines((l) => [...l, line]);
+      } catch {}
+    });
+    return () => room.unregisterTextStreamHandler('veda.interpreter');
+  }, [room]);
+
+  useEffect(() => {
+    // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as a clean-up.
+    end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [lines]);
+
+  const who = { doctor: `Doctor · ${name(a)[2]}`, patient: `Patient · ${name(b)[2]}` };
   return (
     <div className="flex min-h-[520px] flex-1 flex-col overflow-hidden rounded-3xl border border-border bg-white">
       <div className="flex items-center gap-3 bg-forest px-5 py-3.5 text-white">
         <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-accent" />
-        <span className="font-semibold">{name(a)[1]} ⇄ {name(b)[1]}</span>
+        <span className="font-semibold">Doctor {name(a)[1]} ⇄ Patient {name(b)[1]}</span>
         <span className="text-sm capitalize text-white/55">{state}</span>
         {state === 'speaking' && <Wave className="text-accent" bars={5} />}
         <button onClick={onEnd} className="btn btn-danger btn-sm ml-auto">End session</button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[#fbfcfa] p-6">
-        {lines.map((l) => {
-          const spoken = l.participantInfo.identity === localParticipant.identity;
+        {lines.map((l, i) => {
+          const doctorSide = l.speaker === 'doctor';
+          const said = l.kind === 'said';
           return (
-            <div key={l.streamInfo.id} className={`flex ${spoken ? '' : 'justify-end'}`}>
-              <div className={`max-w-[75%] rounded-3xl px-5 py-4 ${spoken ? 'rounded-bl-lg border border-border bg-white' : 'rounded-br-lg bg-accent/45'}`}>
-                <Pill tone={spoken ? 'neutral' : 'forest'}>{spoken ? 'Said' : 'Veda translated'}</Pill>
-                <p className={`mt-2 text-xl leading-snug ${spoken ? '' : 'font-semibold'}`}>{l.text}</p>
+            <div key={i} className={`flex ${doctorSide ? '' : 'justify-end'}`}>
+              <div className={`max-w-[75%] rounded-3xl px-5 py-4 ${said
+                ? doctorSide ? 'rounded-bl-lg border border-border bg-white' : 'rounded-br-lg bg-forest text-white'
+                : doctorSide ? 'rounded-bl-lg bg-accent/45' : 'rounded-br-lg bg-accent/45'}`}>
+                <Pill tone={said ? (doctorSide ? 'neutral' : 'lime') : 'forest'}>
+                  {said ? `${who[l.speaker]} said` : `Veda, for the ${l.speaker}`}
+                </Pill>
+                <p className={`mt-2 text-xl leading-snug ${said ? '' : 'font-semibold'}`}>{l.text}</p>
               </div>
             </div>
           );
         })}
-        {!lines.length && <p className="pt-16 text-center text-muted-foreground">Start speaking. Each line and its translation appear here.</p>}
+        {!lines.length && <p className="pt-16 text-center text-muted-foreground">Start speaking. The doctor&apos;s lines appear on the left, the patient&apos;s on the right, each with Veda&apos;s translation.</p>}
         <div ref={end} />
       </div>
     </div>

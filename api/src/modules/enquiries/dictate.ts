@@ -8,7 +8,7 @@ const PATIENT_KEYS = ['full_name', 'date_of_birth', 'gender', 'mobile_number', '
 export type DictateResult = { transcript: string; engine: 'wispr' | 'openai'; patch: Record<string, unknown>; note: string | null };
 
 /** Wispr Flow first (clean, formatted dictation); OpenAI transcription if Wispr is not set up or fails. */
-async function transcribe(wavBase64: string, hints: string[]): Promise<{ text: string; engine: 'wispr' | 'openai' }> {
+export async function transcribe(wavBase64: string, hints: string[]): Promise<{ text: string; engine: 'wispr' | 'openai' }> {
   if (process.env.WISPR_API_KEY) {
     try {
       const r = await fetch(WISPR_URL, {

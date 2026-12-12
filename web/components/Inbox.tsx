@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
@@ -76,12 +76,30 @@ export default function Inbox({ mode }: { mode: Mode }) {
   const visible = rows.filter((r) => r.section === section);
   const count = (s: Section) => rows.filter((r) => r.section === s).length;
 
+  // A link from Follow-ups (/enquiries?enquiry=<id>) opens that enquiry in its section, once.
+  const deepLink = useRef<string | null>(null);
+  const linked = useRef(false); // a deep link chose the enquiry: do not replace it with the top one
+  useEffect(() => {
+    // Read after mount: on an in-app link the address bar is updated only after the first render.
+    deepLink.current = new URLSearchParams(window.location.search).get('enquiry');
+  }, []);
+  useEffect(() => {
+    const id = deepLink.current;
+    const r = id ? rows.find((x) => x.enquiry_id === id) : null;
+    if (!r) return;
+    deepLink.current = null;
+    linked.current = true;
+    setSection(r.section);
+    setSelected({ callId: r.call_id, enquiryId: r.enquiry_id });
+  }, [rows]);
+
   // Open the top enquiry of the section when nothing is selected (page open, section switch).
   useEffect(() => {
-    if (!selected && visible[0]) setSelected({ callId: visible[0].call_id, enquiryId: visible[0].enquiry_id });
+    if (!selected && !linked.current && visible[0]) setSelected({ callId: visible[0].call_id, enquiryId: visible[0].enquiry_id });
   }, [selected, visible]);
 
   const switchSection = (s: Section) => {
+    linked.current = false;
     setSection(s);
     setSelected(null);
     setCall(null);

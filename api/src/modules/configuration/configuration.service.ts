@@ -27,6 +27,7 @@ export class ConfigurationService {
     const entries = Object.entries(body).map(([k, v]) => {
       if (!(k in DEFAULT_MESSAGES)) errors[k] = 'unknown configuration key';
       else if (typeof v !== 'string' || !v.trim()) errors[k] = 'must not be empty';
+      else if (k === 'service_status' && !['on', 'off'].includes(v.trim())) errors[k] = 'must be on or off';
       else if (v.length > 2000) errors[k] = 'must be at most 2000 characters';
       return [k, typeof v === 'string' ? v.trim() : ''] as const;
     });

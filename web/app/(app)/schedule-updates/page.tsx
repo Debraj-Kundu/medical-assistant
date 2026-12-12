@@ -1,12 +1,13 @@
 'use client';
 
+import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, timeAgo } from '@/lib/api';
 import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
 
 type Kind = 'late' | 'absent' | 'moved';
-type Patient = { name: string; phone: string };
+type Patient = { name: string; phone: string; enquiry_id?: string };
 
 const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: 'late', label: 'Running late', hint: 'Starts later than booked' },
@@ -49,7 +50,7 @@ export default function ScheduleUpdates() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice'))).catch(() => {}), []);
+  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}), []);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
@@ -58,10 +59,10 @@ export default function ScheduleUpdates() {
 
   const findBooked = async () => {
     setMsg(null);
-    const found = await api<{ name: string | null; phone: string }[]>(`/v1/followups/opd-patients?doctor=${encodeURIComponent(doctor || dept)}`).catch(() => []);
+    const found = await api<{ name: string | null; phone: string; enquiry_id: string }[]>(`/v1/followups/opd-patients?doctor=${encodeURIComponent(doctor || dept)}`).catch(() => []);
     if (!found.length) return setMsg({ ok: false, text: `No booked patients found for “${doctor || dept}”. Add them below.` });
     const have = new Set(patients.map((p) => p.phone));
-    setPatients([...patients.filter((p) => p.phone || p.name), ...found.filter((f) => !have.has(f.phone)).map((f) => ({ name: f.name ?? '', phone: f.phone }))]);
+    setPatients([...patients.filter((p) => p.phone || p.name), ...found.filter((f) => !have.has(f.phone)).map((f) => ({ name: f.name ?? '', phone: f.phone, enquiry_id: f.enquiry_id }))]);
     setMsg({ ok: true, text: `Found ${found.length} booked patient${found.length > 1 ? 's' : ''}.` });
   };
 
@@ -99,6 +100,7 @@ export default function ScheduleUpdates() {
   const field = 'w-full rounded-xl border border-input bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-primary focus:ring-2 focus:ring-accent';
 
   return (
+    <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-6xl space-y-6 p-8">
       <PageHeader
         eyebrow="Front desk"
@@ -232,7 +234,7 @@ export default function ScheduleUpdates() {
                         {(f.patient_name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold">{f.patient_name || 'Patient'} <span className="font-normal text-muted-foreground">· {f.channel === 'browser' ? 'browser test' : f.phone}</span></p>
+                        <p className="text-sm font-semibold"><PatientLink enquiryId={f.enquiry_id}>{f.patient_name || 'Patient'}</PatientLink> <span className="font-normal text-muted-foreground">· {f.channel === 'browser' ? 'browser test' : f.phone}</span></p>
                         {f.outcome_summary && <p className="mt-0.5 text-sm text-muted-foreground">{f.outcome_summary}</p>}
                       </div>
                       {f.needs_attention && <Pill tone="warn">Front desk</Pill>}
@@ -245,6 +247,7 @@ export default function ScheduleUpdates() {
           );
         })}
       </section>
+    </div>
     </div>
   );
 }

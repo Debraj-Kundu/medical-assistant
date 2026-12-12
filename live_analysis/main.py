@@ -9,11 +9,17 @@ from pathlib import Path
 
 from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
-from livekit.plugins import openai, sarvam, silero
+from livekit.agents import inference, llm as lk_llm, stt as lk_stt, tts as lk_tts
+from livekit.agents.voice import room_io
+from livekit.plugins import cartesia, noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
-from agents import CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID, trigger_emergency
+import keys
+import spool
+from agents import (CAMPAIGN_TAGS, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
+                    returning_greeting, clean, last_language, warm_transfer,
+                    trigger_emergency)
 from live import LiveCopilot
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +29,29 @@ RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPA
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
 SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
+# voice (sonic-3 voices speak any of their languages).
+CARTESIA_VOICES = {
+    "en": "e6b71342-48f1-4c70-a13a-d197b176ff24",  # Sana - Friendly Concierge, same voice as Hindi so Hinglish callers hear one person
+    "hi": "e6b71342-48f1-4c70-a13a-d197b176ff24",
+    "bn": "d23ab7c3-2d90-4e26-aab9-a06766086ef7",
+    "gu": "5ef8514d-954b-4f57-a8c8-c211c0dba93a",
+    "kn": "e8e5fffb-252c-436d-b842-8879b84445b6",
+    "ml": "b426013c-002b-4e89-8874-8cd20b68373a",  # Latha - Friendly Host: clearest in the round-trip test (voice_check.py)
+    "mr": "07bc462a-c644-49f1-baf7-82d5599131be",
+    "pa": "991c62ce-631f-48b0-8060-2a0ebecbd15b",
+    "od": "991c62ce-631f-48b0-8060-2a0ebecbd15b",  # unused: Cartesia has no Odia, Sarvam speaks it (agents.NO_CARTESIA)
+    "ta": "fb7d8d97-9730-4165-bd79-36b5ce61b5f2",  # Janani - Calm Professional: clearest in the round-trip test
+    "te": "cf061d8b-a752-4865-81a2-57570a6e0565",
+    "ur": "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc",
+}
+CARTESIA_CODES = {"od": "or"}
+
+
+def cartesia_voice(lang: str) -> tuple[str, str]:
+    """(Cartesia language code, voice id) for one of our language codes."""
+    return CARTESIA_CODES.get(lang, lang), CARTESIA_VOICES.get(lang, CARTESIA_VOICES["hi"])
 
 # Render (and most hosts) tell a web service which port to bind through $PORT. 8081 is the local default.
 HEALTH_PORT = int(os.getenv("PORT", "8081"))
@@ -106,7 +135,14 @@ async def post_call(payload: dict) -> None:
         if delay is None:
             break
         await asyncio.sleep(delay)
-    log.error("call %s lost: api unreachable", payload["room_name"])
+    spool.save(payload)  # kept on disk; the next call sends it again
+
+
+_background: set[asyncio.Task] = set()
+
+
+async def _send_spooled(payload: dict) -> bool:
+    return await backend.post("/v1/calls/end", payload, timeout=10) is not None
 
 
 async def dial(ctx: JobContext, phone: str, identity: str) -> bool:
@@ -161,6 +197,9 @@ async def entrypoint(ctx: JobContext) -> None:
     meta = json.loads(ctx.job.metadata or "{}")
     kind = meta.get("mode", "intake")
     await ctx.connect()
+    # Deliver any call saved while the API was down. Keep a reference so the task is not garbage-collected.
+    _background.add(t := asyncio.create_task(spool.flush(_send_spooled)))
+    t.add_done_callback(_background.discard)
     started = datetime.now(timezone.utc)
     today = datetime.now(IST).strftime("%A, %d %B %Y")
     messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())
@@ -187,8 +226,22 @@ async def entrypoint(ctx: JobContext) -> None:
         state.language = state.interpreter_langs[0]
 
     state.copilot = LiveCopilot(ctx.room.name, kind, today, state.caller_phone)
+    # Caller ID: the same number called in the last 7 days -> greet by name and ask if it is the same issue.
+    if kind in ("intake", "callback") and state.caller_phone:
+        recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone}, timeout=3) or {}
+        if recent.get("calls_this_week"):
+            state.returning = recent
+            if recent.get("language") in SARVAM_LANGS:
+                state.language = recent["language"]  # start the voice in the language they used last time
+            state.copilot.set_flag(repeat_calls=recent["calls_this_week"] + 1)
+    elif kind == "followup" and state.caller_phone:
+        # Outbound calls (follow-up, reminder, report, camp) open in the language the patient last spoke with Veda.
+        recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone, "days": 180}, timeout=3) or {}
+        if recent.get("calls_this_week") and recent.get("language") in SARVAM_LANGS:
+            state.language = recent["language"]
     if state.followup:
-        tag = "Schedule update" if state.followup.get("kind") == "notice" else "Follow-up"
+        n = state.followup.get("notice") or {}
+        tag = CAMPAIGN_TAGS.get(n.get("campaign"), "Schedule update") if state.followup.get("kind") == "notice" else "Follow-up"
         state.copilot.details.update({"full_name": state.followup.get("patient_name"), "notes": f'{tag}: {state.followup.get("reason")}'})
 
     recording_url = None
@@ -198,29 +251,79 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:
             log.exception("egress failed to start; call continues without a recording")
 
-    voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
+    # Each part has a backup, so one provider failing mid-call does not drop the patient:
+    # Sarvam -> OpenAI for speech-to-text (Sarvam detects the language and handles Hinglish; Cartesia's STT cannot), gpt-4.1 -> gpt-4.1-mini for the model.
+    vad = ctx.proc.userdata["vad"]
+    # Voice: Cartesia sonic-3 first (fastest), then Sarvam, then OpenAI. Without CARTESIA_API_KEY Sarvam leads.
+    # Several keys per provider (comma separated) take turns call by call; the rest back up the first (keys.py).
+    sarvam_keys = keys.rotated("SARVAM_API_KEY")
+    code, vid = cartesia_voice(state.language or "en")
+    # speed 0.95: a touch unhurried for older callers; emotion and pauses come per sentence from the model's tags.
+    cartesia_voices = [cartesia.TTS(api_key=k, model="sonic-3", language=code, voice=vid, sample_rate=24000, speed=0.95)
+                       for k in keys.rotated("CARTESIA_API_KEY")]
+    state.expressive = bool(cartesia_voices) and kind != "interpreter"
+    sarvam_voices = [sarvam.TTS(api_key=k, model="bulbul:v3", speaker="priya", speech_sample_rate=24000) for k in sarvam_keys]
+    temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
-        vad=ctx.proc.userdata["vad"],
-        stt=sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
-        llm=openai.LLM(model="gpt-4.1", temperature=0.3 if kind != "interpreter" else 0),
-        tts=voice,
+        vad=vad,
+        stt=lk_stt.FallbackAdapter(
+            [*(sarvam.STT(api_key=k, model="saaras:v3", mode="transcribe", language="unknown") for k in sarvam_keys),
+             openai.STT(model="gpt-4o-mini-transcribe", detect_language=True)],
+            vad=vad,
+        ),
+        llm=lk_llm.FallbackAdapter(
+            [openai.LLM(model="gpt-4.1", temperature=temperature), openai.LLM(model="gpt-4.1-mini", temperature=temperature)],
+            attempt_timeout=8.0,
+        ),
+        tts=lk_tts.FallbackAdapter([*cartesia_voices, *sarvam_voices, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
+        user_away_timeout=12.0,
+        # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
+        # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
+        turn_handling={"turn_detection": inference.TurnDetector(version="v1", local_fallback=False)},
     )
+    phone_call = participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+    room_options = room_io.RoomOptions(audio_input=room_io.AudioInputOptions(
+        # Background noise filter: the phone-tuned model for SIP callers, the general one for the browser.
+        noise_cancellation=noise_cancellation.BVCTelephony() if phone_call else noise_cancellation.BVC(),
+    ))
+
+    def speak_in(lang: str) -> None:
+        for v in sarvam_voices:
+            v.update_options(target_language_code=f"{lang}-IN")
+        code, vid = cartesia_voice(lang)
+        for v in cartesia_voices:
+            v.update_options(language=code, voice=vid)
+
+    def interp_send(event: dict) -> None:
+        """Interpreter page: one labelled line (Doctor / Patient said, or Veda's translation for one of them)."""
+        task = asyncio.create_task(ctx.room.local_participant.send_text(json.dumps(event, ensure_ascii=False), topic="veda.interpreter"))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
         if not event.is_final:
             return
-        language = (event.language or "").split("-")[0]
+        language = last_language(event.transcript, (event.language or "").split("-")[0])
+        # Switch only on a real sentence (3+ words that are not just digits). Short answers carry no language:
+        # a name written in Kannada script (ಉಷಾ), "ok", "haan" or a number must never move the whole call to a new language.
+        if kind != "interpreter" and language != state.language and len([w for w in event.transcript.split() if not any(c.isdigit() for c in w)]) < 3:
+            language = ""
         if language in SARVAM_LANGS:
             state.language = language
             if kind == "interpreter":
                 a, b = state.interpreter_langs
                 target = b if language == a else a
-                voice.update_options(target_language_code=f"{target}-IN")
+                speak_in(target)
             else:
-                voice.update_options(target_language_code=f"{language}-IN")
+                speak_in(language)
         state.copilot.add_line("user", event.transcript)
-        if kind != "interpreter":
+        if kind == "interpreter":
+            # Who spoke: the doctor and the patient use different languages, so the detected language tells them
+            # apart (more reliable on one shared device than voice-based diarisation). Unsure lines keep the last speaker.
+            speaker = "doctor" if state.language == state.interpreter_langs[0] else "patient"
+            interp_send({"kind": "said", "speaker": speaker, "text": event.transcript, "language": state.language})
+        else:
             hit = redflags.find(event.transcript)
             if hit:
                 log.warning("red-flag backstop fired: %s", hit)
@@ -230,16 +333,38 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_item(event) -> None:
         item = event.item
         if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
-            state.copilot.add_line("assistant", item.text_content)
+            state.copilot.add_line("assistant", clean(item.text_content))
+            if kind == "interpreter":
+                to = "patient" if state.language == state.interpreter_langs[0] else "doctor"
+                interp_send({"kind": "translated", "speaker": to, "text": clean(item.text_content)})
+
+    # Silence: after 12 s of nobody speaking, ask once; if still silent after another 12 s, close the call politely.
+    away = {"asked": False}
+
+    @session.on("user_state_changed")
+    def on_user_state(event) -> None:
+        if event.new_state != "away" or kind == "interpreter":
+            if event.new_state == "speaking":
+                away["asked"] = False
+            return
+        if not away["asked"]:
+            away["asked"] = True
+            session.generate_reply(instructions="The caller has been silent. Ask briefly, in their language, whether they are still there.")
+        else:
+            async def close() -> None:
+                await session.say("I can't hear you, so I'll end this call now. Please call us again anytime. Thank you!", allow_interruptions=False)
+                session.shutdown()
+            asyncio.create_task(close())
 
     async def on_shutdown() -> None:
+        state.copilot.details["spoken_language"] = state.language  # caller ID: a repeat caller is answered in it next time
         live_details = await state.copilot.close()
         lines = []
         for item in session.history.items:
             if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
                 continue
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
-            lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
+            lines.append({"role": item.role, "content": clean(item.text_content), "start_ms": start_ms})
         await post_call({
             "room_name": ctx.room.name,
             "kind": kind,
@@ -267,32 +392,56 @@ async def entrypoint(ctx: JobContext) -> None:
     session.on("close", lambda _ev: ctx.shutdown())
 
     m = state.messages
+
+    async def greet(text: str, hinglish: bool = False) -> None:
+        """Speak the opening line, in the language the patient used last time when it is not English."""
+        if state.language == "en":
+            await session.say(text, allow_interruptions=False)
+            return
+        speak_in(state.language)
+        style = "simple Hinglish" if hinglish else LANGUAGE_NAMES.get(state.language, "Hindi") + " in its own script"
+        session.generate_reply(instructions=f"Say only this, in {style}, same meaning, nothing added: {text}", allow_interruptions=False)
+
+    # Veda switched off from the side menu: say so, then hand phone callers to reception (or ask them to call later).
+    if m.get("service_status") == "off" and kind != "interpreter":
+        await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
+        if kind in ("intake", "callback") and phone_call and SIP_TRUNK_ID and RECEPTION_PHONE:
+            state.is_transferred, state.transfer_reason = True, "Veda is switched off"
+            await session.say(f"Namaste! Thank you for calling {m['hospital_name']}.", allow_interruptions=False)
+            await warm_transfer(session, state)
+        else:
+            await session.say(f"Namaste! Thank you for calling {m['hospital_name']}. Our assistant is not taking calls right now. "
+                              "Please call again a little later. Thank you.", allow_interruptions=False)
+            session.shutdown()
+        return
     if kind == "interpreter":
-        await session.start(agent=InterpreterAgent(state), room=ctx.room, record=False)
+        await session.start(agent=InterpreterAgent(state), room=ctx.room, room_options=room_options, record=False)
         await session.say(f"Namaste. I am {m['bot_name']}, your interpreter. Please speak, one person at a time.", allow_interruptions=False)
     elif kind == "followup" and state.followup.get("kind") == "notice":
-        await session.start(agent=ScheduleNoticeAgent(state), room=ctx.room, record=False)
         n = state.followup.get("notice") or {}
+        agent = CampaignAgent(state) if n.get("campaign") else ScheduleNoticeAgent(state)
+        await session.start(agent=agent, room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
-        await session.say(
-            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, with an update about your appointment today. "
-            f"{n.get('update', '')} {n.get('ask', '')}",
-            allow_interruptions=False,
-        )
+        await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, {n.get('intro') or 'with an update about your appointment today'}. "
+                    f"{n.get('update', '')} {n.get('ask', '')}")
     elif kind == "followup":
-        await session.start(agent=FollowUpAgent(state), room=ctx.room, record=False)
+        await session.start(agent=FollowUpAgent(state), room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
-        await session.say(
-            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
-            f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?",
-            allow_interruptions=False,
-        )
+        if (state.followup.get("notice") or {}).get("ask_only"):
+            await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, calling back about your recent visit. "
+                        f"I have just one or two quick questions we did not cover last time. Is this a good time?")
+        else:
+            await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
+                        f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?")
     else:
-        await session.start(agent=IntakeAgent(state), room=ctx.room, record=False)
+        await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
         greeting = m["greeting_message"]
-        if kind == "callback":
+        if state.returning and kind == "intake":
+            greeting = returning_greeting(state.returning, m["bot_name"], m["hospital_name"])
+        elif kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
-        await session.say(greeting, allow_interruptions=False)
+        # A repeat caller is welcomed back in the language they spoke last time.
+        await greet(greeting, hinglish=state.returning.get("language_style") == "mixed")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,8 @@ The caller may speak English, Hindi (Devanagari or romanised) or Hinglish.
 
 For every line, return its seq and an accurate, literal English translation (copy English lines unchanged).
 Keep names, numbers, dates and medical words exactly as said. Do not summarise or add anything.
-Also return the call language: "en" if the caller spoke only English, "hi" if mainly Hindi, "mixed" for Hinglish or both.
+Also return the call language: the caller's main language as a code: "en" English, "hi" Hindi, "bn" Bengali, "ta" Tamil, "te" Telugu,
+"kn" Kannada, "ml" Malayalam, "mr" Marathi, "gu" Gujarati, "pa" Punjabi, "od" Odia; "mixed" for Hinglish or a mix of languages.
 
 TRANSCRIPT (seq | speaker | text):
 {transcript}
@@ -49,13 +50,20 @@ Analyse this call.
 
 INTENTS = """\
 List every distinct intent the caller had in this call, in the order they came up. Allowed categories:
-- book_appointment: wants to see a doctor / book a new appointment (also for symptoms, and for emergencies where an appointment was discussed)
+- book_appointment: wants a new appointment of any type: doctor visit, review visit, health check-up package, lab test or scan, vaccination, video consultation (also for symptoms, and for emergencies where an appointment was discussed)
 - reschedule_appointment: change an existing appointment
 - cancel_appointment: cancel an existing appointment
+- prescription_copy: wants a copy of a prescription, a doctor's letter or a discharge summary
+- test_results: wants their test or scan report
+- medical_certificate: wants a medical certificate (sick leave or fitness)
+- repeat_prescription: wants the same medicines prescribed again
+- billing_insurance: bills, payments, refunds, insurance, cashless (TPA) or government schemes (Ayushman Bharat, CGHS, ECHS)
+- registration: wants to register as a new patient or get a hospital ID (UHID) card
+- pharmacy_request: asked about a medicine at the hospital pharmacy (availability, price, delivery) or wanted a pharmacist's help
 - test_prices: asked the price of tests or scans
 - hospital_timings: asked about timings or opening hours
 - jobs: asked about jobs or vacancies
-- general_enquiry: any other hospital question (documents, payment, insurance, visitors, parking, reports, branches), or the call had no clear request
+- general_enquiry: any other hospital question (visitors, parking, branches, ambulance), or the call had no clear request
 Return each category at most once. Every call has at least one intent; use general_enquiry if nothing else fits.
 
 """ + _CONTEXT
@@ -66,6 +74,10 @@ Fill ONLY these fields and set every other field to null: {fields}.
 - Dates as YYYY-MM-DD (resolve "tomorrow", "next Monday" against today), times as HH:MM 24-hour ("6 in the evening" -> 18:00).
 - branch_state: the Indian state or union territory name in English (e.g. "Uttar Pradesh"); branch_city: the city name.
 - tests_asked: the tests named by the caller, one per item.
+- appointment_type: opd_consultation (new problem), review_visit (back to the same doctor), health_checkup (a package), lab_or_scan, vaccination, teleconsultation (video).
+- document: prescription, doctor_letter or discharge_summary. delivery_mode: whatsapp, email, sms or collect (at the counter).
+- certificate_type: sick_leave, fitness or other. seen_by_doctor: whether a doctor examined them for this illness.
+- medicines: the medicine names as the caller said them. has_abha / has_prescription: yes or no. hospital_id: the UHID or MR number if given.
 - answer_given: what the bot answered for this intent, briefly; null if it could not answer.
 - additional_questions: other questions the caller asked that belong to this intent, each with the bot's answer, or null if not answered.
 

@@ -1,6 +1,7 @@
+import { AgentKeyGuard } from '../../common/agent-key.guard';
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param,
-  ParseUUIDPipe, Post, Query,
+  ParseUUIDPipe, Post, Query, UseGuards,
 } from '@nestjs/common';
 import { last10 } from '../../common/livekit';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -137,6 +138,7 @@ export class PatientsService {
 export class PatientsController {
   constructor(private readonly patients: PatientsService) {}
 
+  @UseGuards(AgentKeyGuard)
   @Get('verify')
   verify(@Query('mobile') mobile: string, @Query('dob') dob: string) {
     return this.patients.verify(mobile, dob);

@@ -100,6 +100,7 @@ model followup {
 
   @@index([status, due_at])
   @@index([batch_id])
+  answers         Json?
 }
 
 model kb_entry {
@@ -141,4 +142,16 @@ model access_log {
   at         DateTime @default(now())
 
   @@index([patient_id])
+}
+
+model voice_note {
+  id           String   @id @default(uuid())
+  enquiry_id   String?
+  patient_name String?
+  author       String   @default("Staff")
+  text         String
+  engine       String?
+  created_at   DateTime @default(now())
+
+  @@index([enquiry_id])
 }

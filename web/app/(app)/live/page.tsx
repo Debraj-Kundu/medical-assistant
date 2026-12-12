@@ -60,7 +60,15 @@ export default function Live() {
 
         <div className="mt-8 flex items-center gap-3">
           <h2 className="text-lg font-semibold">On the line now</h2>
-          {live.length > 0 && <Pill tone="lime" dot>{live.length} live</Pill>}
+          <Pill tone={live.length ? 'lime' : 'neutral'} dot={live.length > 0}>
+            {live.length} {live.length === 1 ? 'caller' : 'callers'} in call
+          </Pill>
+          {live.length > 0 && (
+            <span className="text-sm text-muted-foreground">
+              {Object.entries(live.reduce<Record<string, number>>((m, c) => ({ ...m, [c.kind]: (m[c.kind] ?? 0) + 1 }), {}))
+                .map(([k, n]) => `${n} ${KIND[k] ?? k}`).join(' · ')}
+            </span>
+          )}
         </div>
         <div className="mt-4">
           {live.length || ended.length ? (
@@ -159,10 +167,13 @@ function LiveCard({ call }: { call: LiveCall }) {
         <span className="text-xs text-white/60">{call.ended ? 'ended' : `live · ${timeAgo(call.started_at)}`}</span>
         {!call.ended && <Wave className="ml-auto text-accent" bars={5} />}
       </header>
-      {(urgent || f.returning_patient || f.transferred || f.consent_to || f.followup_outcome) && (
+      {(urgent || f.returning_patient || f.repeat_calls || f.priority || f.transferred || f.consent_to || f.followup_outcome) && (
         <div className="flex flex-wrap gap-1.5 border-b border-border px-5 py-3">
           {urgent && <Pill tone="danger" dot>Urgent · {String(f.red_flag ?? d.red_flag ?? '')}</Pill>}
           {f.returning_patient && <Pill tone="ok" dot>Returning patient, verified</Pill>}
+          {!!f.repeat_calls && <Pill tone="info" dot>Call {String(f.repeat_calls)} this week from this number</Pill>}
+          {!!f.priority && <Pill tone="warn" dot>Priority booking · {String(f.priority)}</Pill>}
+          {!!f.details_on_file && <Pill tone="ok" dot>Using details on file</Pill>}
           {f.transferred && <Pill tone="info" dot>Transferring · {String(f.transfer_reason ?? '')}</Pill>}
           {f.consent_to && <Pill tone="forest" dot>Consent to share → {String(f.consent_to)}</Pill>}
           {f.followup_outcome && <Pill tone="warn" dot>{label(String(f.followup_outcome))}</Pill>}
