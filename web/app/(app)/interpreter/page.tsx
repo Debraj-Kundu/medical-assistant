@@ -81,7 +81,10 @@ function Session({ a, b, onEnd }: { a: string; b: string; onEnd: () => void }) {
   const { localParticipant } = useLocalParticipant();
   const lines = useTranscriptions();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), [lines]);
+  useEffect(() => {
+    // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as a clean-up.
+    end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [lines]);
   return (
     <div className="flex min-h-[520px] flex-1 flex-col overflow-hidden rounded-3xl border border-border bg-white">
       <div className="flex items-center gap-3 bg-forest px-5 py-3.5 text-white">
