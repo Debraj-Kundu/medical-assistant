@@ -141,13 +141,13 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     const term = doctor.trim().toLowerCase();
     if (term.length < 2) return [];
     const rows = await this.prisma.enquiry.findMany({ orderBy: { created_at: 'desc' }, take: 300, include: { call: true } });
-    const out = new Map<string, { name: string | null; phone: string }>();
+    const out = new Map<string, { name: string | null; phone: string; enquiry_id: string }>();
     for (const e of rows) {
       const d = ((e.final_payload ?? e.ai_payload) as Json)?.category_details ?? {};
       const p = (e.call.patient_details ?? e.call.ai_patient_details ?? {}) as Json;
       const phone = toE164(p.mobile_number ?? e.call.caller_phone ?? '');
       if (!phone || out.has(phone) || !String(d.department_or_doctor ?? '').toLowerCase().includes(term)) continue;
-      out.set(phone, { name: p.full_name ?? null, phone });
+      out.set(phone, { name: p.full_name ?? null, phone, enquiry_id: e.id });
     }
     return [...out.values()].slice(0, 50);
   }
@@ -232,7 +232,11 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     const channel = body.channel === 'browser' ? 'browser' : 'phone';
     const list: Json[] = Array.isArray(body.patients) ? body.patients.slice(0, 50) : [];
     const patients = list
-      .map((p) => ({ name: String(p?.name ?? '').trim().slice(0, 80) || null, phone: channel === 'browser' ? 'browser' : toE164(String(p?.phone ?? '')) }))
+      .map((p) => ({
+        name: String(p?.name ?? '').trim().slice(0, 80) || null,
+        phone: channel === 'browser' ? 'browser' : toE164(String(p?.phone ?? '')),
+        enquiry_id: typeof p?.enquiry_id === 'string' ? p.enquiry_id : null,
+      }))
       .filter((p) => p.phone);
     if (!patients.length) throw new BadRequestException({ message: 'Add at least one patient with a valid mobile number' });
     if (channel === 'phone' && !phoneEnabled()) {
@@ -243,13 +247,13 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     const base = { kind: 'notice', batch_id, notice, reason: `${update}${note ? ` ${note}` : ''}`.slice(0, 300), channel };
     if (channel === 'browser') {
       const p = patients[0];
-      const f = await this.prisma.followup.create({ data: { ...base, patient_name: p.name, phone: 'browser', status: 'calling', attempts: 1 } });
+      const f = await this.prisma.followup.create({ data: { ...base, patient_name: p.name, enquiry_id: p.enquiry_id, phone: 'browser', status: 'calling', attempts: 1 } });
       const join = await browserJoin('notice', { mode: 'followup', channel: 'browser', followup: this.brief(f) }, 'patient');
       await this.prisma.followup.update({ where: { id: f.id }, data: { room_name: join.roomName } });
       return { batch_id, count: 1, join };
     }
     await this.prisma.followup.createMany({
-      data: patients.map((p) => ({ ...base, patient_name: p.name, phone: p.phone as string, status: 'scheduled', due_at: new Date() })),
+      data: patients.map((p) => ({ ...base, patient_name: p.name, enquiry_id: p.enquiry_id, phone: p.phone as string, status: 'scheduled', due_at: new Date() })),
     });
     await this.dispatchDue();
     return { batch_id, count: patients.length };

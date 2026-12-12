@@ -1,5 +1,6 @@
 'use client';
 
+import PatientLink from '@/components/PatientLink';
 import { useEffect, useRef, useState } from 'react';
 import { toWav16k } from '@/components/Dictate';
 import { api, timeAgo } from '@/lib/api';
@@ -122,7 +123,7 @@ export default function VoiceNotes() {
           {notes.map((n) => (
             <div key={n.id} className="rounded-2xl border border-border bg-white p-5">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-semibold">{n.patient_name || 'General note'}</span>
+                <PatientLink enquiryId={n.enquiry_id} className="font-semibold">{n.patient_name || 'General note'}</PatientLink>
                 <span className="text-muted-foreground">· {n.author} · {timeAgo(n.created_at)}</span>
                 {n.engine === 'wispr' && <Pill tone="lime">Wispr Flow</Pill>}
               </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useState } from 'react';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
@@ -76,7 +77,7 @@ export default function Followups() {
                       {(p.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{p.name || 'Name not given'}</p>
+                      <p className="truncate font-semibold"><PatientLink enquiryId={p.enquiry_id}>{p.name || 'Name not given'}</PatientLink></p>
                       <p className="truncate text-xs text-muted-foreground">
                         {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
                       </p>
@@ -129,7 +130,7 @@ function FollowupCard({ f }: { f: Followup }) {
           {name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">{name}</p>
+          <p className="font-semibold"><PatientLink enquiryId={f.enquiry_id}>{name}</PatientLink></p>
           <p className="text-xs text-muted-foreground">{f.channel === 'browser' ? 'Browser test' : `Mobile ••••••${f.phone.slice(-4)}`} · {timeAgo(f.created_at)}{f.attempts > 1 ? ` · try ${f.attempts}` : ''}</p>
         </div>
         <Pill tone={STATUS[f.status] ?? 'neutral'} dot={f.status === 'calling'}>{label(f.status)}</Pill>

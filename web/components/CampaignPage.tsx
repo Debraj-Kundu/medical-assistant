@@ -1,5 +1,6 @@
 'use client';
 
+import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
@@ -96,7 +97,7 @@ export default function CampaignPage({ c }: { c: Campaign }) {
                       <input type="checkbox" className="h-4 w-4 accent-[var(--color-primary)]" checked={on}
                         onChange={() => { const n = new Set(picked); if (on) n.delete(p.enquiry_id); else n.add(p.enquiry_id); setPicked(n); }} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold">{p.name || 'Name not given'}</span>
+                        <span className="block truncate font-semibold"><PatientLink enquiryId={p.enquiry_id}>{p.name || 'Name not given'}</PatientLink></span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
                         </span>
@@ -142,7 +143,7 @@ export default function CampaignPage({ c }: { c: Campaign }) {
             <div key={f.id} className={`rounded-2xl border bg-white p-5 ${f.needs_attention ? 'border-destructive/30 ring-4 ring-destructive/5' : 'border-border'}`}>
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{f.patient_name || 'Unknown'}</p>
+                  <p className="font-semibold"><PatientLink enquiryId={f.enquiry_id}>{f.patient_name || 'Unknown'}</PatientLink></p>
                   <p className="text-xs text-muted-foreground">{f.channel === 'browser' ? 'Browser test' : `Mobile ••••••${f.phone.slice(-4)}`} · {timeAgo(f.created_at)}{f.attempts > 1 ? ` · try ${f.attempts}` : ''}</p>
                 </div>
                 <Pill tone={STATUS[f.status] ?? 'neutral'} dot={f.status === 'calling'}>{label(f.status)}</Pill>
