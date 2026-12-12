@@ -1,3 +1,4 @@
+import { NotesModule } from './modules/notes/notes.module';
 import { Controller, Get, Module } from '@nestjs/common';
 import { CallsModule } from './modules/calls/calls.module';
 import { ConfigurationModule } from './modules/configuration/configuration.module';
@@ -18,7 +19,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, CallsModule, EnquiriesModule, ConfigurationModule, LiveModule, FollowupsModule, TelephonyModule, PatientsModule, InsightsModule],
+  imports: [PrismaModule, CallsModule, EnquiriesModule, ConfigurationModule, LiveModule, FollowupsModule, TelephonyModule, PatientsModule, InsightsModule, NotesModule],
   controllers: [HealthController],
 })
 export class AppModule {}

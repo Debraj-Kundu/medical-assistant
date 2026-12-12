@@ -106,7 +106,7 @@ export type Followup = {
   status: string; attempts: number; due_at: string; outcome: string | null; outcome_summary: string | null;
   needs_attention: boolean; created_at: string; room_name?: string | null;
   kind?: string; batch_id?: string | null;
-  notice?: { type: 'late' | 'absent' | 'moved'; doctor: string; department: string; delay_minutes: number | null; new_time: string | null; note: string | null; update: string; ask: string } | null;
+  notice?: { campaign?: 'reminder' | 'report' | 'camp'; intro?: string; type: 'late' | 'absent' | 'moved'; doctor: string; department: string; delay_minutes: number | null; new_time: string | null; note: string | null; update: string; ask: string } | null;
 };
 
 export type LiveCall = {

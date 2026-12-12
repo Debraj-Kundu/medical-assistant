@@ -17,8 +17,8 @@ export class CallsController {
   /** Agent only: has this number called in the last 7 days? (caller ID greeting) */
   @UseGuards(AgentKeyGuard)
   @Get('recent')
-  recent(@Query('phone') phone: string) {
-    return this.calls.recent(phone ?? '');
+  recent(@Query('phone') phone: string, @Query('days') days?: string) {
+    return this.calls.recent(phone ?? '', Number(days) || 7);
   }
 
   @Get(':id')

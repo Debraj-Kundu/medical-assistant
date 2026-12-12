@@ -135,6 +135,62 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Voice campaigns to registered patients, picked by their appointment enquiry (the screen never sees the numbers):
+   * reminder (appointment reminder), report (report ready to collect), camp (health camp invitation).
+   * Each patient becomes a "notice" follow-up with notice.campaign set, so dialling, retries, the Live screen,
+   * outcomes and the on/off switch work as for schedule updates.
+   */
+  async campaign(body: Json) {
+    const campaign = String(body.campaign ?? '');
+    if (!['reminder', 'report', 'camp'].includes(campaign)) throw new BadRequestException({ message: 'Unknown campaign' });
+    if ((await this.prisma.configuration.findUnique({ where: { key: 'service_status' } }))?.value === 'off') {
+      throw new ServiceUnavailableException('Veda is switched off. Turn it on from the side menu to place calls.');
+    }
+    const d = Object.fromEntries(Object.entries((body.details ?? {}) as Json).map(([k, v]) => [k, String(v ?? '').trim().slice(0, 160)]));
+    if (campaign === 'report' && !d.report) throw new BadRequestException({ message: 'Say which report is ready' });
+    if (campaign === 'camp' && (!d.title || !d.when || !d.where)) throw new BadRequestException({ message: 'Give the camp name, day and time, and place' });
+    const ids: string[] = Array.isArray(body.enquiry_ids) ? body.enquiry_ids.map(String).slice(0, 100) : [];
+    const rows = await this.prisma.enquiry.findMany({ where: { id: { in: ids } }, include: { call: true } });
+    const channel = body.channel === 'browser' ? 'browser' : 'phone';
+    const people = rows
+      .map((e) => {
+        const p = (e.call.patient_details ?? e.call.ai_patient_details ?? {}) as Json;
+        const c = ((e.final_payload ?? e.ai_payload) as Json)?.category_details ?? {};
+        return { enquiry_id: e.id, name: (p.full_name as string) ?? null, phone: channel === 'browser' ? 'browser' : toE164(p.mobile_number ?? e.call.caller_phone ?? ''), c };
+      })
+      .filter((p) => p.phone);
+    if (!people.length) throw new BadRequestException({ message: 'Pick at least one patient with a mobile number' });
+    if (channel === 'phone' && !phoneEnabled()) {
+      throw new ServiceUnavailableException('Phone line not configured (SIP_OUTBOUND_TRUNK_ID). Use "Test in browser".');
+    }
+    const script = (c: Json) => {
+      if (campaign === 'reminder') {
+        const who = d.doctor || c.department_or_doctor;
+        const when = d.when || [c.preferred_date ?? c.new_preferred_date, c.preferred_time ?? c.new_preferred_time].filter(Boolean).join(' at ') || 'tomorrow';
+        return { intro: 'with a reminder about your appointment', update: `Your appointment${who ? ` with ${who}` : ''} is on ${when}.${d.note ? ` ${d.note}` : ''}`, ask: 'Will you be able to come?' };
+      }
+      if (campaign === 'report') {
+        return { intro: 'about your test report', update: `Your ${d.report} is ready.${d.counter ? ` You can collect it from ${d.counter}.` : ''}`, ask: 'Will you come to collect it, or would you like the doctor to call you about it?' };
+      }
+      return { intro: 'with an invitation', update: `We are holding a ${d.title} on ${d.when} at ${d.where}.${d.note ? ` ${d.note}` : ''}`, ask: 'Would you like to come? I can note your name.' };
+    };
+    const batch_id = randomUUID();
+    const make = (p: (typeof people)[number]) => {
+      const s = script(p.c);
+      return { kind: 'notice', batch_id, channel, enquiry_id: p.enquiry_id, patient_name: p.name, reason: s.update.slice(0, 300), notice: { campaign, ...d, ...s } };
+    };
+    if (channel === 'browser') {
+      const f = await this.prisma.followup.create({ data: { ...make(people[0]), phone: 'browser', status: 'calling', attempts: 1 } });
+      const join = await browserJoin('notice', { mode: 'followup', channel: 'browser', followup: this.brief(f) }, 'patient');
+      await this.prisma.followup.update({ where: { id: f.id }, data: { room_name: join.roomName } });
+      return { batch_id, count: 1, join };
+    }
+    await this.prisma.followup.createMany({ data: people.map((p) => ({ ...make(p), phone: p.phone as string, status: 'scheduled', due_at: new Date() })) });
+    await this.dispatchDue();
+    return { batch_id, count: people.length };
+  }
+
+  /**
    * One schedule change (doctor or service late, not available, timing changed) called out to every booked patient.
    * Each patient becomes a follow-up of kind "notice" in one batch, so retries, the Live screen and outcomes come for free.
    */
@@ -263,6 +319,12 @@ export class FollowupsController {
   @Get('opd-patients')
   opdPatients(@Query('doctor') doctor = '') {
     return this.followups.opdPatients(doctor);
+  }
+
+  @Post('campaign')
+  @HttpCode(200)
+  campaign(@Body() body: Record<string, unknown>) {
+    return this.followups.campaign(body);
   }
 
   @Post('notify')

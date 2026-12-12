@@ -64,10 +64,10 @@ export class CallsService {
    * Caller ID for the voice agent: this number's intake calls in the last 7 days, with the latest one's patient and
    * issue, so Veda can greet a returning caller by name and ask if it is the same problem.
    */
-  async recent(phoneRaw: string) {
+  async recent(phoneRaw: string, days = 7) {
     const phone = last10(phoneRaw);
     if (phone.length !== 10) return { calls_this_week: 0 };
-    const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    const since = new Date(Date.now() - Math.max(1, Math.min(days, 180)) * 24 * 3600 * 1000);
     const calls = (
       await this.prisma.call.findMany({
         where: { created_at: { gte: since }, caller_phone: { not: null }, kind: { in: ['intake', 'callback'] } },

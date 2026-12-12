@@ -49,7 +49,7 @@ export default function ScheduleUpdates() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice'))).catch(() => {}), []);
+  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}), []);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);

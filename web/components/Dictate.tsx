@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 type Result = { transcript: string; engine: 'wispr' | 'openai'; patch: Record<string, unknown>; note: string | null };
 
 /** Any recording -> 16 kHz mono PCM16 WAV, base64 (the format Wispr Flow's API takes). */
-async function toWav16k(blob: Blob): Promise<string> {
+export async function toWav16k(blob: Blob): Promise<string> {
   const decoded = await new AudioContext().decodeAudioData(await blob.arrayBuffer());
   const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
   const src = offline.createBufferSource();

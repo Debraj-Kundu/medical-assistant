@@ -10,10 +10,15 @@ const NAV: { href: string; label: string; icon: string; group: string }[] = [
   { href: '/insights', label: 'Insights', icon: 'chart', group: 'Dashboard' },
   { href: '/enquiries', label: 'Enquiries', icon: 'inbox', group: 'Front desk' },
   { href: '/live', label: 'Live calls', icon: 'live', group: 'Front desk' },
-  { href: '/schedule-updates', label: 'Schedule updates', icon: 'clock', group: 'Front desk' },
   { href: '/followups', label: 'Follow-ups', icon: 'phone', group: 'Front desk' },
+  { href: '/reminders', label: 'Appointment reminders', icon: 'bell', group: 'Outreach' },
+  { href: '/reports', label: 'Reports ready', icon: 'flask', group: 'Outreach' },
+  { href: '/schedule-updates', label: 'Schedule updates', icon: 'clock', group: 'Outreach' },
+  { href: '/health-camps', label: 'Health camps', icon: 'megaphone', group: 'Outreach' },
   { href: '/interpreter', label: 'Interpreter', icon: 'globe', group: 'Care' },
+  { href: '/voice-notes', label: 'Voice notes', icon: 'note', group: 'Care' },
   { href: '/passport', label: 'Patient Passport', icon: 'shield', group: 'Care' },
+  { href: '/insights?tab=teach', label: 'Teach Veda', icon: 'book', group: 'Knowledge' },
 ];
 
 export function Logo({ dark = false }: { dark?: boolean }) {
@@ -59,12 +64,12 @@ export default function Sidebar() {
   return (
     <aside className="flex w-60 shrink-0 flex-col bg-forest text-white/75">
       <Link href="/" className="px-5 pt-5 pb-6"><Logo dark /></Link>
-      <nav className="flex-1 space-y-5 px-3" aria-label="Main">
+      <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3" aria-label="Main">
         {groups.map((g) => (
           <div key={g}>
             <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[.14em] text-white/35">{g}</p>
             {NAV.filter((n) => n.group === g).map((n) => {
-              const active = path.startsWith(n.href);
+              const active = n.href.includes('?') ? false : path.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href}
                   className={`group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${active ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>

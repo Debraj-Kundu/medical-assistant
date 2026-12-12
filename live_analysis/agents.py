@@ -428,6 +428,66 @@ class ScheduleNoticeAgent(CoreAgent):
         return f'Say exactly this, in the caller\'s language, and nothing else: "{self.state.messages["closing_message"]}"'
 
 
+CAMPAIGNS: dict[str, dict] = {
+    "reminder": {
+        "title": "APPOINTMENT REMINDER CALL", "tag": "Appointment reminder",
+        "outcomes": {"will_come": "they will come as booked", "reschedule": "they want another day or time (ask which suits them)",
+                     "cancel": "they want to cancel", "call_later": "busy now, call again later"},
+        "attention": {"reschedule", "cancel"},
+    },
+    "report": {
+        "title": "REPORT READY CALL", "tag": "Report ready",
+        "outcomes": {"will_collect": "they will come to collect it", "wants_doctor_call": "they want the doctor to call them about it",
+                     "call_later": "busy now, call again later"},
+        "attention": {"wants_doctor_call"},
+    },
+    "camp": {
+        "title": "HEALTH CAMP INVITATION CALL", "tag": "Health camp",
+        "outcomes": {"will_attend": "they will come (note how many people)", "not_interested": "they will not come",
+                     "call_later": "busy now, call again later"},
+        "attention": set(),
+    },
+}
+CAMPAIGN_TAGS = {k: v["tag"] for k, v in CAMPAIGNS.items()}
+
+
+class CampaignAgent(CoreAgent):
+    """Outbound voice campaign to one patient: appointment reminder, report ready, or health camp invitation."""
+
+    def __init__(self, state: CallState) -> None:
+        f = state.followup
+        n = f.get("notice") or {}
+        self.campaign = CAMPAIGNS.get(n.get("campaign"), CAMPAIGNS["reminder"])
+        outcomes = "\n".join(f'   - {why} -> outcome "{key}"' for key, why in self.campaign["outcomes"].items())
+        text = _shared(state) + prompts.CAMPAIGN.format(
+            title=self.campaign["title"], patient_name=f.get("patient_name") or "the patient",
+            update=n.get("update") or f.get("reason") or "", ask=n.get("ask") or "", outcomes=outcomes,
+        )
+        super().__init__(state, text)
+
+    @function_tool
+    async def record_outcome(self, ctx: RunContext, outcome: str, summary: str) -> str:
+        """Save the patient's answer. Call once, before end_call.
+
+        Args:
+            outcome: One of the outcomes listed in your task, or "wrong_person".
+            summary: One or two short English sentences: their answer, and any day or time they prefer.
+        """
+        allowed = {*self.campaign["outcomes"], "wrong_person"}
+        if outcome not in allowed:
+            return f"Unknown outcome. Use one of: {', '.join(sorted(allowed))}."
+        self.state.followup_result = {"outcome": outcome, "summary": summary[:1000], "needs_attention": outcome in self.campaign["attention"]}
+        if self.state.copilot:
+            self.state.copilot.set_flag(followup_outcome=outcome)
+        return "Saved. Now call end_call."
+
+    @function_tool
+    async def end_call(self, ctx: RunContext) -> str:
+        """End the call. Do not say goodbye before calling this."""
+        _hang_up_after_reply(ctx)
+        return f'Say exactly this, in the caller\'s language, and nothing else: "{self.state.messages["closing_message"]}"'
+
+
 class InterpreterAgent(Agent):
     """Translates every turn into the other party's language. No tools, no scope rules: it only interprets."""
 

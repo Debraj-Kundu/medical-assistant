@@ -17,7 +17,7 @@ import backend
 import redflags
 import keys
 import spool
-from agents import (LANGUAGE_NAMES, RECEPTION_PHONE, CallState, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
+from agents import (CAMPAIGN_TAGS, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
                     returning_greeting, clean, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
@@ -234,8 +234,14 @@ async def entrypoint(ctx: JobContext) -> None:
             if recent.get("language") in SARVAM_LANGS:
                 state.language = recent["language"]  # start the voice in the language they used last time
             state.copilot.set_flag(repeat_calls=recent["calls_this_week"] + 1)
+    elif kind == "followup" and state.caller_phone:
+        # Outbound calls (follow-up, reminder, report, camp) open in the language the patient last spoke with Veda.
+        recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone, "days": 180}, timeout=3) or {}
+        if recent.get("calls_this_week") and recent.get("language") in SARVAM_LANGS:
+            state.language = recent["language"]
     if state.followup:
-        tag = "Schedule update" if state.followup.get("kind") == "notice" else "Follow-up"
+        n = state.followup.get("notice") or {}
+        tag = CAMPAIGN_TAGS.get(n.get("campaign"), "Schedule update") if state.followup.get("kind") == "notice" else "Follow-up"
         state.copilot.details.update({"full_name": state.followup.get("patient_name"), "notes": f'{tag}: {state.followup.get("reason")}'})
 
     recording_url = None
@@ -387,6 +393,16 @@ async def entrypoint(ctx: JobContext) -> None:
     session.on("close", lambda _ev: ctx.shutdown())
 
     m = state.messages
+
+    async def greet(text: str, hinglish: bool = False) -> None:
+        """Speak the opening line, in the language the patient used last time when it is not English."""
+        if state.language == "en":
+            await session.say(text, allow_interruptions=False)
+            return
+        speak_in(state.language)
+        style = "simple Hinglish" if hinglish else LANGUAGE_NAMES.get(state.language, "Hindi") + " in its own script"
+        session.generate_reply(instructions=f"Say only this, in {style}, same meaning, nothing added: {text}", allow_interruptions=False)
+
     # Veda switched off from the side menu: say so, then hand phone callers to reception (or ask them to call later).
     if m.get("service_status") == "off" and kind != "interpreter":
         await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
@@ -403,22 +419,17 @@ async def entrypoint(ctx: JobContext) -> None:
         await session.start(agent=InterpreterAgent(state), room=ctx.room, room_options=room_options, record=False)
         await session.say(f"Namaste. I am {m['bot_name']}, your interpreter. Please speak, one person at a time.", allow_interruptions=False)
     elif kind == "followup" and state.followup.get("kind") == "notice":
-        await session.start(agent=ScheduleNoticeAgent(state), room=ctx.room, room_options=room_options, record=False)
         n = state.followup.get("notice") or {}
+        agent = CampaignAgent(state) if n.get("campaign") else ScheduleNoticeAgent(state)
+        await session.start(agent=agent, room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
-        await session.say(
-            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, with an update about your appointment today. "
-            f"{n.get('update', '')} {n.get('ask', '')}",
-            allow_interruptions=False,
-        )
+        await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}, {n.get('intro') or 'with an update about your appointment today'}. "
+                    f"{n.get('update', '')} {n.get('ask', '')}")
     elif kind == "followup":
         await session.start(agent=FollowUpAgent(state), room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
-        await session.say(
-            f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
-            f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?",
-            allow_interruptions=False,
-        )
+        await greet(f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
+                    f"I am calling to check how you are feeling after your recent visit. Is this a good time to talk for a minute?")
     else:
         await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
         greeting = m["greeting_message"]
@@ -426,14 +437,8 @@ async def entrypoint(ctx: JobContext) -> None:
             greeting = returning_greeting(state.returning, m["bot_name"], m["hospital_name"])
         elif kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
-        if state.returning and state.language != "en":
-            # Welcome a repeat caller back in the language they spoke last time.
-            speak_in(state.language)
-            style = "simple Hinglish" if state.returning.get("language_style") == "mixed" else LANGUAGE_NAMES.get(state.language, "Hindi") + " in its own script"
-            session.generate_reply(instructions=f"Say only this greeting, in {style}, same meaning, nothing added: {greeting}",
-                                   allow_interruptions=False)
-        else:
-            await session.say(greeting, allow_interruptions=False)
+        # A repeat caller is welcomed back in the language they spoke last time.
+        await greet(greeting, hinglish=state.returning.get("language_style") == "mixed")
 
 
 if __name__ == "__main__":
