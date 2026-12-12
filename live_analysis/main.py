@@ -9,7 +9,7 @@ from pathlib import Path
 
 from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
-from livekit.agents import llm as lk_llm, stt as lk_stt, tts as lk_tts
+from livekit.agents import inference, llm as lk_llm, stt as lk_stt, tts as lk_tts
 from livekit.agents.voice import room_io
 from livekit.plugins import noise_cancellation, openai, sarvam, silero
 
@@ -218,6 +218,9 @@ async def entrypoint(ctx: JobContext) -> None:
         ),
         tts=lk_tts.FallbackAdapter([voice, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
         user_away_timeout=12.0,
+        # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
+        # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
+        turn_handling={"turn_detection": inference.TurnDetector(version="v1", local_fallback=False)},
     )
     phone_call = participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
     room_options = room_io.RoomOptions(audio_input=room_io.AudioInputOptions(
