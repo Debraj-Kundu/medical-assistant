@@ -31,8 +31,6 @@ services:
         sync: false
       - key: SARVAM_API_KEY
         sync: false
-      - key: DEMO_VIDEO_URL
-        value: https://www.youtube.com/watch?v=PIqTsxMisb0
 
   # NestJS + Prisma. Migrates and seeds the database during the build, so start-up is fast.
   - type: web

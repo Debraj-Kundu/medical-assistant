@@ -14,7 +14,6 @@ const NAV: { href: string; label: string; icon: string; group: string }[] = [
   { href: '/followups', label: 'Follow-ups', icon: 'phone', group: 'Front desk' },
   { href: '/interpreter', label: 'Interpreter', icon: 'globe', group: 'Care' },
   { href: '/passport', label: 'Patient Passport', icon: 'shield', group: 'Care' },
-  { href: '/hospital', label: 'Hospital view', icon: 'hospital', group: 'Hospital' },
 ];
 
 export function Logo({ dark = false }: { dark?: boolean }) {
