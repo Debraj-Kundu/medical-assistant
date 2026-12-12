@@ -9,7 +9,9 @@ from pathlib import Path
 
 from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
-from livekit.plugins import openai, sarvam, silero
+from livekit.agents import llm as lk_llm, stt as lk_stt, tts as lk_tts
+from livekit.agents.voice import room_io
+from livekit.plugins import noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
@@ -198,19 +200,41 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:
             log.exception("egress failed to start; call continues without a recording")
 
+    # Each part has a backup, so one provider failing mid-call does not drop the patient:
+    # Sarvam -> OpenAI for speech-to-text and voice, gpt-4.1 -> gpt-4.1-mini for the model.
+    vad = ctx.proc.userdata["vad"]
     voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
+    temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
-        vad=ctx.proc.userdata["vad"],
-        stt=sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
-        llm=openai.LLM(model="gpt-4.1", temperature=0.3 if kind != "interpreter" else 0),
-        tts=voice,
+        vad=vad,
+        stt=lk_stt.FallbackAdapter(
+            [sarvam.STT(model="saaras:v3", mode="transcribe", language="unknown"),
+             openai.STT(model="gpt-4o-mini-transcribe", detect_language=True)],
+            vad=vad,
+        ),
+        llm=lk_llm.FallbackAdapter(
+            [openai.LLM(model="gpt-4.1", temperature=temperature), openai.LLM(model="gpt-4.1-mini", temperature=temperature)],
+            attempt_timeout=8.0,
+        ),
+        tts=lk_tts.FallbackAdapter([voice, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
+        user_away_timeout=12.0,
     )
+    phone_call = participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+    room_options = room_io.RoomOptions(audio_input=room_io.AudioInputOptions(
+        # Background noise filter: the phone-tuned model for SIP callers, the general one for the browser.
+        noise_cancellation=noise_cancellation.BVCTelephony() if phone_call else noise_cancellation.BVC(),
+    ))
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
         if not event.is_final:
             return
         language = (event.language or "").split("-")[0]
+        # Short replies ("ok", "haan", "yes") are often detected as the wrong language; switching the voice on them
+        # makes Veda jump languages mid-call. Switch on a real sentence (3+ words) or on an Indian script (देवनागरी, தமிழ், ...).
+        latin = all(ord(c) < 0x250 for c in event.transcript if c.isalpha())
+        if language in SARVAM_LANGS and language != state.language and len(event.transcript.split()) < 3 and latin:
+            language = ""
         if language in SARVAM_LANGS:
             state.language = language
             if kind == "interpreter":
@@ -231,6 +255,24 @@ async def entrypoint(ctx: JobContext) -> None:
         item = event.item
         if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
             state.copilot.add_line("assistant", item.text_content)
+
+    # Silence: after 12 s of nobody speaking, ask once; if still silent after another 12 s, close the call politely.
+    away = {"asked": False}
+
+    @session.on("user_state_changed")
+    def on_user_state(event) -> None:
+        if event.new_state != "away" or kind == "interpreter":
+            if event.new_state == "speaking":
+                away["asked"] = False
+            return
+        if not away["asked"]:
+            away["asked"] = True
+            session.generate_reply(instructions="The caller has been silent. Ask briefly, in their language, whether they are still there.")
+        else:
+            async def close() -> None:
+                await session.say("I can't hear you, so I'll end this call now. Please call us again anytime. Thank you!", allow_interruptions=False)
+                session.shutdown()
+            asyncio.create_task(close())
 
     async def on_shutdown() -> None:
         live_details = await state.copilot.close()
@@ -268,10 +310,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
     m = state.messages
     if kind == "interpreter":
-        await session.start(agent=InterpreterAgent(state), room=ctx.room, record=False)
+        await session.start(agent=InterpreterAgent(state), room=ctx.room, room_options=room_options, record=False)
         await session.say(f"Namaste. I am {m['bot_name']}, your interpreter. Please speak, one person at a time.", allow_interruptions=False)
     elif kind == "followup" and state.followup.get("kind") == "notice":
-        await session.start(agent=ScheduleNoticeAgent(state), room=ctx.room, record=False)
+        await session.start(agent=ScheduleNoticeAgent(state), room=ctx.room, room_options=room_options, record=False)
         n = state.followup.get("notice") or {}
         name = state.followup.get("patient_name") or ""
         await session.say(
@@ -280,7 +322,7 @@ async def entrypoint(ctx: JobContext) -> None:
             allow_interruptions=False,
         )
     elif kind == "followup":
-        await session.start(agent=FollowUpAgent(state), room=ctx.room, record=False)
+        await session.start(agent=FollowUpAgent(state), room=ctx.room, room_options=room_options, record=False)
         name = state.followup.get("patient_name") or ""
         await session.say(
             f"Namaste {name}! This is {m['bot_name']} from {m['hospital_name']}. "
@@ -288,7 +330,7 @@ async def entrypoint(ctx: JobContext) -> None:
             allow_interruptions=False,
         )
     else:
-        await session.start(agent=IntakeAgent(state), room=ctx.room, record=False)
+        await session.start(agent=IntakeAgent(state), room=ctx.room, room_options=room_options, record=False)
         greeting = m["greeting_message"]
         if kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
