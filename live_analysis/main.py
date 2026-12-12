@@ -287,6 +287,12 @@ async def entrypoint(ctx: JobContext) -> None:
         for v in cartesia_voices:
             v.update_options(language=code, voice=vid)
 
+    def interp_send(event: dict) -> None:
+        """Interpreter page: one labelled line (Doctor / Patient said, or Veda's translation for one of them)."""
+        task = asyncio.create_task(ctx.room.local_participant.send_text(json.dumps(event, ensure_ascii=False), topic="veda.interpreter"))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
         if not event.is_final:
@@ -306,7 +312,12 @@ async def entrypoint(ctx: JobContext) -> None:
             else:
                 speak_in(language)
         state.copilot.add_line("user", event.transcript)
-        if kind != "interpreter":
+        if kind == "interpreter":
+            # Who spoke: the doctor and the patient use different languages, so the detected language tells them
+            # apart (more reliable on one shared device than voice-based diarisation). Unsure lines keep the last speaker.
+            speaker = "doctor" if state.language == state.interpreter_langs[0] else "patient"
+            interp_send({"kind": "said", "speaker": speaker, "text": event.transcript, "language": state.language})
+        else:
             hit = redflags.find(event.transcript)
             if hit:
                 log.warning("red-flag backstop fired: %s", hit)
@@ -317,6 +328,9 @@ async def entrypoint(ctx: JobContext) -> None:
         item = event.item
         if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
             state.copilot.add_line("assistant", clean(item.text_content))
+            if kind == "interpreter":
+                to = "patient" if state.language == state.interpreter_langs[0] else "doctor"
+                interp_send({"kind": "translated", "speaker": to, "text": clean(item.text_content)})
 
     # Silence: after 12 s of nobody speaking, ask once; if still silent after another 12 s, close the call politely.
     away = {"asked": False}
