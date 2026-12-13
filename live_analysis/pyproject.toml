@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.28",
     "livekit-plugins-noise-cancellation~=0.2",
     "livekit-plugins-cartesia~=1.9",
+    "livekit-plugins-elevenlabs~=1.9",
 ]
 
 [tool.uv]
