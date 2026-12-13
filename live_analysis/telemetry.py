@@ -1,8 +1,10 @@
 """Non-blocking, replayable telemetry export for the Veda Signal dashboard."""
 
 import asyncio
+from dataclasses import asdict, is_dataclass
 import json
 import logging
+import os
 import time
 import uuid
 from typing import Any
@@ -14,6 +16,8 @@ from livekit import rtc
 def jsonable(value: Any) -> Any:
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
+    if is_dataclass(value):
+        return jsonable(asdict(value))
     if isinstance(value, dict):
         return {str(k): jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -25,6 +29,62 @@ def jsonable(value: Any) -> Any:
 
 def enum_value(value: Any) -> Any:
     return getattr(value, "value", value)
+
+
+def _int_value(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _price_from_env(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _llm_cost_from_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
+    metadata = metrics.get("metadata") if isinstance(metrics.get("metadata"), dict) else {}
+    provider = str(metadata.get("model_provider") or "openai")
+    model = str(metadata.get("model_name") or "gpt-4.1")
+    model_key = model.lower().split("/")[-1]
+    input_tokens = _int_value(metrics.get("prompt_tokens"))
+    cached_tokens = min(input_tokens, _int_value(metrics.get("prompt_cached_tokens")))
+    output_tokens = _int_value(metrics.get("completion_tokens"))
+    result: dict[str, Any] = {
+        "provider": provider,
+        "model": model,
+        "input_tokens": input_tokens,
+        "input_cached_tokens": cached_tokens,
+        "output_tokens": output_tokens,
+        "currency": "USD",
+        "pricing_basis": "OpenAI standard short-context rates",
+    }
+    if provider.lower() != "openai" or not model_key.startswith("gpt-4.1"):
+        result.update({"status": "unpriced_model", "cost_usd": None})
+        return result
+
+    input_rate = _price_from_env("OPENAI_GPT41_INPUT_PRICE_PER_1M", 2.00)
+    cached_rate = _price_from_env("OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M", 0.50)
+    output_rate = _price_from_env("OPENAI_GPT41_OUTPUT_PRICE_PER_1M", 8.00)
+    uncached_tokens = max(0, input_tokens - cached_tokens)
+    cost = (
+        uncached_tokens * input_rate
+        + cached_tokens * cached_rate
+        + output_tokens * output_rate
+    ) / 1_000_000
+    result.update({
+        "status": "estimated",
+        "cost_usd": round(cost, 10),
+        "rates_per_1m": {
+            "input": input_rate,
+            "cached_input": cached_rate,
+            "output": output_rate,
+        },
+    })
+    return result
 
 
 class TelemetryPublisher:
@@ -60,6 +120,8 @@ class TelemetryPublisher:
         self.tool_runs: dict[str, dict[str, Any]] = {}
         self.usage: list[dict[str, Any]] = []
         self.last_metrics: dict[str, Any] = {}
+        self.llm_turns: list[dict[str, Any]] = []
+        self.llm_cost_total = 0.0
         self.task = asyncio.create_task(self._drain())
         self.snapshot_task = asyncio.create_task(self._snapshot_loop())
 
@@ -72,6 +134,15 @@ class TelemetryPublisher:
             return
         self.seq += 1
         clean_payload = jsonable(payload or {})
+        if event_type == "llm_usage":
+            metrics = clean_payload.get("metrics", clean_payload) if isinstance(clean_payload, dict) else {}
+            cost = _llm_cost_from_metrics(metrics if isinstance(metrics, dict) else {})
+            cost["turn"] = len(self.llm_turns) + 1
+            cost["recorded_at"] = time.time()
+            if isinstance(cost.get("cost_usd"), (int, float)):
+                self.llm_cost_total += float(cost["cost_usd"])
+            self.llm_turns = [*self.llm_turns, cost][-200:]
+            clean_payload = {"metrics": metrics, "cost": cost}
         envelope = {
             "v": 1,
             "id": f"{self.room_name}-{self.seq}-{uuid.uuid4().hex[:8]}",
@@ -115,7 +186,8 @@ class TelemetryPublisher:
         elif event_type == "usage":
             usage = payload.get("usage", payload)
             if isinstance(usage, dict):
-                self.usage = [usage, *self.usage[:19]]
+                model_usage = usage.get("model_usage")
+                self.usage = model_usage if isinstance(model_usage, list) else [usage, *self.usage[:19]]
         elif event_type == "tool":
             self._remember_tool(payload)
 
@@ -182,6 +254,25 @@ class TelemetryPublisher:
             "started_at": self.started_at * 1000,
             "last_metrics": self.last_metrics,
             "usage": self.usage,
+            "llm_turns": self.llm_turns,
+            "llm_cost": self.llm_cost_summary(),
+        }
+
+    def llm_cost_summary(self) -> dict[str, Any]:
+        input_tokens = sum(_int_value(turn.get("input_tokens")) for turn in self.llm_turns)
+        cached_tokens = sum(_int_value(turn.get("input_cached_tokens")) for turn in self.llm_turns)
+        output_tokens = sum(_int_value(turn.get("output_tokens")) for turn in self.llm_turns)
+        unpriced = sorted({f"{turn.get('provider')}/{turn.get('model')}" for turn in self.llm_turns if turn.get("status") != "estimated"})
+        return {
+            "currency": "USD",
+            "status": "estimated" if not unpriced else "partial",
+            "total_usd": round(self.llm_cost_total, 10),
+            "turns": len(self.llm_turns),
+            "input_tokens": input_tokens,
+            "input_cached_tokens": cached_tokens,
+            "output_tokens": output_tokens,
+            "unpriced_models": unpriced,
+            "pricing_basis": "OpenAI standard short-context rates",
         }
 
     async def _snapshot_loop(self) -> None:

@@ -208,6 +208,11 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_tool_execution(event) -> None:
         telemetry.emit("tool", jsonable(event))
 
+    def on_llm_metrics(metrics) -> None:
+        telemetry.emit("llm_usage", {"metrics": jsonable(metrics)})
+
+    session.llm.on("metrics_collected", on_llm_metrics)
+
     @session.on("agent_state_changed")
     def on_agent_state_changed(event) -> None:
         telemetry.emit("agent_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
@@ -246,7 +251,7 @@ async def entrypoint(ctx: JobContext) -> None:
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
             lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
         telemetry.emit("snapshot", telemetry.snapshot())
-        telemetry.emit("session_ended", {"reason": "shutdown"})
+        telemetry.emit("session_ended", {"reason": "shutdown", "llm_cost": telemetry.llm_cost_summary()})
         await telemetry.close()
         await post_call({
             "room_name": ctx.room.name,

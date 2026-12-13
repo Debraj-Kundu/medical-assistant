@@ -19,10 +19,23 @@ type ReadResult = {
   latestSeq: number;
   status: 'waiting' | 'live' | 'stale' | 'ended';
   lastEventAt: number | null;
+  endedAt: number | null;
+};
+
+export type TelemetryRoomSummary = {
+  name: string;
+  latestSeq: number;
+  status: 'active' | 'ended' | 'stale';
+  lastEventAt: number | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  participantCount: number;
+  agentName: string | null;
+  llmCost: Record<string, unknown> | null;
 };
 
 const ROOM_PATTERN = /^veda-[A-Za-z0-9-]+$/;
-const RETENTION_SECONDS = 60 * 60;
+const RETENTION_SECONDS = Number(process.env.TELEMETRY_RETENTION_SECONDS || 7 * 24 * 60 * 60);
 const MEMORY_LIMIT = 2000;
 
 @Injectable()
@@ -32,6 +45,7 @@ export class TelemetryService {
   private readonly memory = new Map<string, TelemetryEvent[]>();
   private readonly snapshots = new Map<string, TelemetryEvent>();
   private readonly latest = new Map<string, TelemetryEvent>();
+  private readonly roomMeta = new Map<string, TelemetryRoomSummary>();
   private redis: ReturnType<typeof createClient> | null = null;
   private redisReady = false;
 
@@ -71,7 +85,26 @@ export class TelemetryService {
       latestSeq: latest?.seq ?? snapshot?.seq ?? 0,
       status,
       lastEventAt,
+      endedAt: latest?.type === 'session_ended' ? latest.ts * 1000 : null,
     };
+  }
+
+  async listRooms(limit = 100): Promise<TelemetryRoomSummary[]> {
+    if (this.redisReady && this.redis) {
+      try {
+        const names = await this.redis.zRange(this.roomIndexKey(), 0, -1, { REV: true, LIMIT: { offset: 0, count: limit } });
+        const metadata = await this.redis.mGet(names.map((name) => this.metaKey(name)));
+        return metadata
+          .map((value) => value ? JSON.parse(value) as TelemetryRoomSummary : null)
+          .filter((value): value is TelemetryRoomSummary => Boolean(value));
+      } catch (error) {
+        this.redisReady = false;
+        this.logger.warn(`telemetry room index read failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return [...this.roomMeta.values()]
+      .sort((a, b) => (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0))
+      .slice(0, limit);
   }
 
   private async connectRedis() {
@@ -93,6 +126,11 @@ export class TelemetryService {
         await client.expire(this.streamKey(room), RETENTION_SECONDS);
         const snapshot = this.snapshots.get(room);
         if (snapshot) await client.set(this.snapshotKey(room), JSON.stringify(snapshot), { EX: RETENTION_SECONDS });
+        const meta = this.roomMeta.get(room);
+        if (meta) {
+          await client.zAdd(this.roomIndexKey(), { score: meta.lastEventAt ?? 0, value: room });
+          await client.set(this.metaKey(room), JSON.stringify(meta), { EX: RETENTION_SECONDS });
+        }
       }
       this.logger.log('telemetry replay store connected');
     } catch (error) {
@@ -132,6 +170,39 @@ export class TelemetryService {
     return `veda:telemetry:snapshot:${room}`;
   }
 
+  private roomIndexKey() {
+    return 'veda:telemetry:rooms';
+  }
+
+  private metaKey(room: string) {
+    return `veda:telemetry:meta:${room}`;
+  }
+
+  private updateRoomMeta(event: TelemetryEvent) {
+    const previous = this.roomMeta.get(event.room);
+    const payload = event.payload;
+    const participants = Array.isArray(payload.participants) ? payload.participants.length : previous?.participantCount ?? 0;
+    const startedAt = typeof payload.started_at === 'number' ? payload.started_at : previous?.startedAt ?? event.ts * 1000;
+    const endedAt = event.type === 'session_ended' ? event.ts * 1000 : previous?.endedAt ?? null;
+    const status = event.type === 'session_ended' || previous?.status === 'ended'
+      ? 'ended'
+      : Date.now() / 1000 - event.ts <= 10 ? 'active' : 'stale';
+    const llmCost = payload.llm_cost && typeof payload.llm_cost === 'object'
+      ? payload.llm_cost as Record<string, unknown>
+      : previous?.llmCost ?? null;
+    this.roomMeta.set(event.room, {
+      name: event.room,
+      latestSeq: Math.max(previous?.latestSeq ?? 0, event.seq),
+      status,
+      lastEventAt: Math.max(previous?.lastEventAt ?? 0, event.ts),
+      startedAt,
+      endedAt,
+      participantCount: participants,
+      agentName: typeof payload.current_agent === 'string' ? payload.current_agent : previous?.agentName ?? null,
+      llmCost,
+    });
+  }
+
   private async store(event: TelemetryEvent) {
     const events = this.memory.get(event.room) ?? [];
     if (!events.some((current) => current.seq === event.seq)) {
@@ -141,11 +212,18 @@ export class TelemetryService {
     }
     this.latest.set(event.room, event);
     if (event.type === 'snapshot') this.snapshots.set(event.room, event);
+    this.updateRoomMeta(event);
     if (!this.redisReady || !this.redis) return;
     try {
       await this.redis.xAdd(this.streamKey(event.room), '*', { seq: String(event.seq), event: JSON.stringify(event) });
       await this.redis.expire(this.streamKey(event.room), RETENTION_SECONDS);
       if (event.type === 'snapshot') await this.redis.set(this.snapshotKey(event.room), JSON.stringify(event), { EX: RETENTION_SECONDS });
+      const meta = this.roomMeta.get(event.room);
+      if (meta) {
+        await this.redis.zAdd(this.roomIndexKey(), { score: meta.lastEventAt ?? 0, value: event.room });
+        await this.redis.set(this.metaKey(event.room), JSON.stringify(meta), { EX: RETENTION_SECONDS });
+        await this.redis.expire(this.roomIndexKey(), RETENTION_SECONDS);
+      }
     } catch (error) {
       this.redisReady = false;
       this.logger.warn(`telemetry redis write failed: ${error instanceof Error ? error.message : String(error)}`);

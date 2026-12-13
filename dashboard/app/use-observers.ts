@@ -15,6 +15,7 @@ type TelemetryResponse = {
   latestSeq: number;
   status: RoomTelemetry['streamStatus'];
   lastEventAt: number | null;
+  endedAt: number | null;
 };
 
 function cap<T>(items: T[], max: number) {
@@ -70,8 +71,11 @@ function applyEnvelope(state: RoomTelemetry, envelope: TelemetryEnvelope): RoomT
       tools: cap(p.tools ?? state.tools, 40),
       participants: p.participants ?? state.participants,
       usage: p.usage ?? state.usage,
+      llmTurns: p.llm_turns ?? state.llmTurns,
+      llmCost: p.llm_cost ?? state.llmCost,
       lastMetrics: p.last_metrics ?? state.lastMetrics,
       startedAt: p.started_at ?? state.startedAt,
+      endedAt: p.ended_at ?? state.endedAt,
       events: cap([...state.events, envelope], MAX_EVENTS),
       lastEventAt: envelope.ts * 1000,
       error: null,
@@ -110,6 +114,24 @@ function applyEnvelope(state: RoomTelemetry, envelope: TelemetryEnvelope): RoomT
       return { ...next, userState: p.new_state ?? next.userState };
     case 'usage':
       return { ...next, usage: cap([p.usage ?? p, ...next.usage], 20) };
+    case 'llm_usage': {
+      const cost = p.cost ?? {};
+      const priced = typeof cost.cost_usd === 'number';
+      return {
+        ...next,
+        llmTurns: cap([...next.llmTurns, cost], 200),
+        llmCost: {
+          ...next.llmCost,
+          status: priced ? next.llmCost.status : 'partial',
+          total_usd: next.llmCost.total_usd + (priced ? cost.cost_usd : 0),
+          turns: next.llmCost.turns + 1,
+          input_tokens: next.llmCost.input_tokens + Number(cost.input_tokens ?? 0),
+          input_cached_tokens: next.llmCost.input_cached_tokens + Number(cost.input_cached_tokens ?? 0),
+          output_tokens: next.llmCost.output_tokens + Number(cost.output_tokens ?? 0),
+          unpriced_models: priced ? next.llmCost.unpriced_models : [...(next.llmCost.unpriced_models ?? []), `${cost.provider}/${cost.model}`],
+        },
+      };
+    }
     case 'metrics':
       return { ...next, lastMetrics: { ...next.lastMetrics, ...(p.metrics ?? p) } };
     case 'handoff':
@@ -119,7 +141,7 @@ function applyEnvelope(state: RoomTelemetry, envelope: TelemetryEnvelope): RoomT
     case 'session_started':
       return { ...next, startedAt: envelope.ts * 1000 };
     case 'session_ended':
-      return { ...next, connection: 'disconnected', streamStatus: 'ended' };
+      return { ...next, connection: 'disconnected', streamStatus: 'ended', endedAt: envelope.ts * 1000, llmCost: p.llm_cost ?? next.llmCost };
     default:
       return next;
   }
@@ -165,6 +187,7 @@ export function useObservers() {
           connection: nextStatus === 'ended' ? 'disconnected' : 'connected',
           streamStatus: nextStatus,
           lastEventAt: body.lastEventAt ? body.lastEventAt * 1000 : next.lastEventAt,
+          endedAt: body.endedAt ? body.endedAt * 1000 : next.endedAt,
           error: null,
         };
         const result = { ...all, [summary.name]: next };
@@ -200,7 +223,8 @@ export function useObservers() {
     void refresh();
     const roomTimer = window.setInterval(() => void refresh(), ROOM_POLL_MS);
     const telemetryTimer = window.setInterval(() => {
-      void Promise.all(summariesRef.current.map((summary) => pollTelemetry(summary)));
+      const roomsToPoll = summariesRef.current.filter((summary) => summary.status !== 'ended' || !telemetryRef.current[summary.name]?.telemetryReady);
+      void Promise.all(roomsToPoll.map((summary) => pollTelemetry(summary)));
     }, TELEMETRY_POLL_MS);
     return () => {
       window.clearInterval(roomTimer);

@@ -28,4 +28,10 @@ export class TelemetryController {
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new BadRequestException('after must be a non-negative integer');
     return this.telemetry.read(room, sequence);
   }
+
+  @Get('rooms')
+  listRooms(@Headers('x-telemetry-secret') secret: string | undefined) {
+    if (!this.telemetry.authorize(secret)) throw new UnauthorizedException('Invalid telemetry secret');
+    return this.telemetry.listRooms().then((rooms) => ({ rooms }));
+  }
 }

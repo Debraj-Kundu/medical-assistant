@@ -50,3 +50,26 @@ test('rejects telemetry from rooms outside the Veda namespace', async () => {
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('keeps completed room metadata and final LLM cost available', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  process.env.REDIS_URL = '';
+  try {
+    const telemetry = new TelemetryService();
+    await telemetry.ingest({ events: [
+      envelope(1, 'session_started', { started_at: 1_700_000_000_000, participants: [{ identity: 'patient' }] }),
+      envelope(2, 'session_ended', { llm_cost: { currency: 'USD', status: 'estimated', total_usd: 0.0025, turns: 1 } }),
+    ] });
+
+    const read = await telemetry.read('veda-test-room', 0);
+    assert.equal(read.status, 'ended');
+
+    const rooms = await telemetry.listRooms();
+    assert.equal(rooms[0]?.name, 'veda-test-room');
+    assert.equal(rooms[0]?.status, 'ended');
+    assert.equal(rooms[0]?.llmCost?.total_usd, 0.0025);
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});

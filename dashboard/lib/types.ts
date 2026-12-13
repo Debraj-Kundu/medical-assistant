@@ -11,6 +11,22 @@ export type RoomSummary = {
   agentIdentity: string | null;
   agentName: string | null;
   callerIdentity: string | null;
+  status?: 'active' | 'ended' | 'stale';
+  endedAt?: string | null;
+  lastEventAt?: number | null;
+  llmCost?: LlmCost | null;
+};
+
+export type LlmCost = {
+  currency: 'USD';
+  status: 'estimated' | 'partial' | 'unpriced_model';
+  total_usd: number;
+  turns: number;
+  input_tokens: number;
+  input_cached_tokens: number;
+  output_tokens: number;
+  unpriced_models?: string[];
+  pricing_basis?: string;
 };
 
 export type TelemetryEnvelope = {
@@ -59,9 +75,12 @@ export type RoomTelemetry = {
   events: TelemetryEnvelope[];
   participants: { identity: string; name?: string; kind?: string; isAgent?: boolean; speaking?: boolean }[];
   usage: Record<string, any>[];
+  llmTurns: Record<string, any>[];
+  llmCost: LlmCost;
   lastMetrics: Record<string, any>;
   lastEventAt: number | null;
   startedAt: number | null;
+  endedAt: number | null;
   error: string | null;
   demo?: boolean;
 };
@@ -81,8 +100,20 @@ export const emptyTelemetry = (): RoomTelemetry => ({
   events: [],
   participants: [],
   usage: [],
+  llmTurns: [],
+  llmCost: {
+    currency: 'USD',
+    status: 'estimated',
+    total_usd: 0,
+    turns: 0,
+    input_tokens: 0,
+    input_cached_tokens: 0,
+    output_tokens: 0,
+    unpriced_models: [],
+  },
   lastMetrics: {},
   lastEventAt: null,
   startedAt: null,
+  endedAt: null,
   error: null,
 });

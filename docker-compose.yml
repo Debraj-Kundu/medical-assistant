@@ -42,6 +42,7 @@ services:
       DIRECT_URL: ${DIRECT_URL:-postgresql://veda:veda@postgres:5432/veda}
       REDIS_URL: redis://redis:6379
       TELEMETRY_SHARED_SECRET: ${TELEMETRY_SHARED_SECRET:-veda-local-telemetry}
+      TELEMETRY_RETENTION_SECONDS: ${TELEMETRY_RETENTION_SECONDS:-604800}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: "4000"
     ports:
@@ -83,6 +84,9 @@ services:
       API_URL: http://api:4000
       TELEMETRY_URL: http://api:4000
       TELEMETRY_SHARED_SECRET: ${TELEMETRY_SHARED_SECRET:-veda-local-telemetry}
+      OPENAI_GPT41_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_INPUT_PRICE_PER_1M:-2.00}
+      OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M:-0.50}
+      OPENAI_GPT41_OUTPUT_PRICE_PER_1M: ${OPENAI_GPT41_OUTPUT_PRICE_PER_1M:-8.00}
     ports:
       - "8081:8081"
     volumes:
