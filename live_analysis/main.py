@@ -273,6 +273,7 @@ async def entrypoint(ctx: JobContext) -> None:
     silence_retry = meta.get("reason") == "silence"
     if silence_retry and meta.get("language") in SARVAM_LANGS:
         state.language = meta["language"]
+    state.opened_in = state.language  # the greeting's language: the caller's first sentence is compared with it
     if state.followup:
         n = state.followup.get("notice") or {}
         tag = CAMPAIGN_TAGS.get(n.get("campaign"), "Schedule update") if state.followup.get("kind") == "notice" else "Follow-up"

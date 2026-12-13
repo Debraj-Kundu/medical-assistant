@@ -2,7 +2,8 @@
 
 import { LiveKitRoom, RoomAudioRenderer, useRoomContext, useVoiceAssistant } from '@livekit/components-react';
 import { useEffect, useRef, useState } from 'react';
-import { Join } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import { api, Join } from '@/lib/api';
 import { Icon, PageHeader, Pill, Wave } from '@/components/ui';
 
 const LANGS: [string, string, string][] = [
@@ -16,6 +17,31 @@ export default function Interpreter() {
   const [b, setB] = useState('hi');
   const [join, setJoin] = useState<Join | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Opened from an enquiry (Start consulting): ending the session saves it to that enquiry and goes back to it.
+  const [forEnquiry, setForEnquiry] = useState<{ id: string; ref: string } | null>(null);
+  const router = useRouter();
+  const ended = useRef(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const ok = (v: string | null) => (v && LANGS.some((l) => l[0] === v) ? v : null);
+    const qa = ok(q.get('a')), qb = ok(q.get('b'));
+    if (qa && qb && qa !== qb) { setA(qa); setB(qb); }
+    const id = q.get('enquiry');
+    if (id && /^[0-9a-f-]{36}$/.test(id)) setForEnquiry({ id, ref: q.get('ref') ?? '' });
+  }, []);
+
+  const finish = async () => {
+    if (ended.current) return; // End session and the room's own disconnect both land here
+    ended.current = true;
+    const room = join?.roomName;
+    setJoin(null);
+    if (!forEnquiry || !room) { ended.current = false; return; }
+    await api(`/v1/enquiries/${forEnquiry.id}/consultation`, {
+      method: 'POST', body: JSON.stringify({ room_name: room, doctor_language: a, patient_language: b }),
+    }).catch(() => undefined);
+    router.push(`/hospital/enquiries?enquiry=${forEnquiry.id}`);
+  };
 
   const start = async () => {
     setError(null);
@@ -30,6 +56,11 @@ export default function Interpreter() {
       <div className="flex min-h-full flex-col p-6">
         <PageHeader eyebrow="Care" title="Doctor–patient interpreter"
           description="The doctor and the patient each speak their own language. Veda says it again in the other’s. Medicine names, doses and numbers are kept exactly as said." />
+        {forEnquiry && (
+          <p className="mt-4 rounded-2xl border border-[#cfe9b4] bg-accent/25 p-4 text-sm text-forest">
+            Consultation for <span className="font-mono font-semibold">{forEnquiry.ref || 'this enquiry'}</span>. When you end the session, the summary, prescription and advice are saved to the enquiry and you go back to it.
+          </p>
+        )}
         {!join ? (
           <div className="mt-10">
             <div className="grid items-center gap-4 md:grid-cols-[1fr_auto_1fr]">
@@ -47,8 +78,8 @@ export default function Interpreter() {
             </div>
           </div>
         ) : (
-          <LiveKitRoom serverUrl={join.serverUrl} token={join.participantToken} connect audio onDisconnected={() => setJoin(null)} className="mt-8 flex min-h-0 flex-1 flex-col">
-            <Session a={a} b={b} onEnd={() => setJoin(null)} />
+          <LiveKitRoom serverUrl={join.serverUrl} token={join.participantToken} connect audio onDisconnected={finish} className="mt-8 flex min-h-0 flex-1 flex-col">
+            <Session a={a} b={b} onEnd={finish} />
             <RoomAudioRenderer />
           </LiveKitRoom>
         )}

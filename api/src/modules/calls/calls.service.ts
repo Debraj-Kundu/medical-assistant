@@ -77,11 +77,16 @@ export class CallsService {
     const since = new Date(Date.now() - Math.max(1, Math.min(days, 180)) * 24 * 3600 * 1000);
     const calls = (
       await this.prisma.call.findMany({
-        where: { created_at: { gte: since }, caller_phone: { not: null }, kind: { in: ['intake', 'callback'] } },
+        where: { created_at: { gte: since }, kind: { in: ['intake', 'callback'] } },
         orderBy: { created_at: 'desc' },
         select: { created_at: true, caller_phone: true, summary: true, language: true, patient_details: true, ai_patient_details: true, live_details: true, enquiries: { select: { enquiry_type: true, category: true, ai_payload: true, final_payload: true } } },
       })
-    ).filter((c) => last10(c.caller_phone) === phone);
+    ).filter((c) => {
+      // Phone calls match on caller ID. Web calls have none, so they match on the mobile number the caller gave and
+      // Veda read back; otherwise a web call would be ignored and an older phone call's topic greeted instead.
+      const said = (x: unknown) => last10(String((x as Record<string, unknown> | null)?.mobile_number ?? ''));
+      return last10(c.caller_phone) === phone || said(c.patient_details) === phone || said(c.ai_patient_details) === phone;
+    });
     if (!calls.length) return { calls_this_week: 0 };
     // Short or unfinished calls often hold no name or issue, so take each fact from the latest call this week that has it.
     const pick = (...v: unknown[]) => v.find((x) => typeof x === 'string' && x.trim()) as string | undefined;

@@ -71,6 +71,25 @@ export type Enquiry = {
   status: 'new' | 'submitted';
   submission_payload: { submission_payload: Record<string, any> } | null;
   submitted_at: string | null;
+  consultation: Consultation | null;
+};
+
+export type Prescription = { medicine: string; dose: string | null; frequency: string | null; duration: string | null; instructions: string | null };
+export type Consultation = {
+  status: 'pending' | 'done' | 'failed';
+  room_name: string;
+  doctor_language: string;
+  patient_language: string;
+  error?: string;
+  duration?: number | null;
+  created_at?: string;
+  summary?: string;
+  complaints?: string[];
+  findings?: string | null;
+  prescriptions?: Prescription[];
+  advice?: string[];
+  tests?: string[];
+  follow_up?: string | null;
 };
 
 export type Call = {

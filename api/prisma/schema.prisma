@@ -66,6 +66,7 @@ model enquiry {
   status             String    @default("new")
   submission_payload Json?
   submitted_at       DateTime?
+  consultation       Json?
   created_at         DateTime  @default(now())
   call               call      @relation(fields: [call_id], references: [id], onDelete: Cascade)
 

@@ -28,4 +28,10 @@ export class EnquiriesController {
   dictate(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>) {
     return this.enquiries.dictate(id, body);
   }
+
+  @Post(':id/consultation')
+  @HttpCode(202)
+  consult(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown>) {
+    return this.enquiries.consult(id, body);
+  }
 }

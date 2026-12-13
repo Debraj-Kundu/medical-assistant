@@ -41,6 +41,19 @@ export async function transcribe(wavBase64: string, hints: string[]): Promise<{ 
   return { text: (((await r.json()) as { text?: string }).text ?? '').trim(), engine: 'openai' };
 }
 
+/** The model sometimes nests ({"patient_details": {"height_cm": 170}}) or drops the group ("height_cm"): accept both, keep
+ *  only allowed keys, so a correctly heard change is not lost as "no field changes found". */
+export function normalisePatch(raw: unknown, keys: string[]): Record<string, unknown> {
+  const flat: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries((raw as Record<string, unknown>) ?? {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && (k === 'patient_details' || k === 'category_details')) {
+      for (const [f, fv] of Object.entries(v as Record<string, unknown>)) flat[`${k}.${f}`] = fv;
+    } else flat[k] = v;
+  }
+  const full = (k: string) => (keys.includes(k) ? k : keys.find((x) => x.endsWith(`.${k}`)));
+  return Object.fromEntries(Object.entries(flat).flatMap(([k, v]) => { const f = full(k); return f ? [[f, v]] : []; }));
+}
+
 /** Turns "mobile is 98765 43210, move it to next Monday 5 pm" into a field patch. Saving still runs every 6A rule. */
 async function toPatch(text: string, category: string, fields: string[], current: Record<string, unknown>) {
   if (!process.env.OPENAI_API_KEY) return { patch: {}, note: 'OPENAI_API_KEY not set: transcript only' };
@@ -70,7 +83,7 @@ If something is unclear, leave it out and say so in note.`,
   });
   if (!r.ok) throw new ServiceUnavailableException(`Could not understand the dictation (${r.status})`);
   const out = JSON.parse(((await r.json()) as any).choices?.[0]?.message?.content ?? '{}');
-  const patch = Object.fromEntries(Object.entries(out.patch ?? {}).filter(([k]) => keys.includes(k)));
+  const patch = normalisePatch(out.patch, keys);
   return { patch, note: typeof out.note === 'string' ? out.note : null };
 }
 

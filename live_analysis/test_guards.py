@@ -4,7 +4,7 @@ import json
 import unittest
 
 from livekit.agents import StopResponse
-from livekit.agents.llm import ChatContext
+from livekit.agents.llm import ChatContext, ChatMessage
 
 import agents
 
@@ -162,6 +162,27 @@ class Escalation(unittest.IsolatedAsyncioTestCase):
         st.replied_in, st.language = "en", "te"
         desk = agents.CLINICAL["gastrointestinal"](st)
         self.assertIn("CURRENT LANGUAGE: TELUGU", desk.instructions)
+
+    async def test_first_sentence_in_telugu_switches_at_once(self):
+        # Greeted in English; the caller's very first sentence is Telugu (main.on_transcript has set language).
+        a, st = make()
+        st.language = "te"
+        c = ctx("Namaste! How may I assist you today?")
+        msg = ChatMessage(role="user", content=["నాకు అప్పాయింట్మెంట్ బుకింగ్ కావాలి"])
+        await a.on_user_turn_completed(c, msg)
+        self.assertIn("CURRENT LANGUAGE: TELUGU", a.instructions)
+
+    async def test_switches_every_time_the_caller_changes_language(self):
+        a, st = make()
+        c = ctx("Namaste! How may I assist you today?")
+        for lang, name, said in [("te", "TELUGU", "నాకు అప్పాయింట్మెంట్ బుకింగ్ కావాలి"),
+                                 ("hi", "HINDI", "मुझे कमर में बहुत दर्द है"),
+                                 ("ta", "TAMIL", "எனக்கு முதுகு வலி இருக்கிறது"),
+                                 ("en", "ENGLISH", "please speak in English now")]:
+            st.language = lang  # main.on_transcript sets this from each full sentence
+            await a.on_user_turn_completed(c, ChatMessage(role="user", content=[said]))
+            self.assertIn(f"CURRENT LANGUAGE: {name}", a.instructions)
+            self.assertEqual(a.instructions.count("CURRENT LANGUAGE"), 1)  # the old language line is replaced, not stacked
 
 
 if __name__ == "__main__":
