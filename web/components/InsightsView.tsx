@@ -19,7 +19,7 @@ type Insights = {
   gaps: { question: string; count: number; last_asked: string; answered: boolean }[];
 };
 
-export default function InsightsPage() {
+export default function InsightsView({ mode = 'admin' }: { mode?: 'admin' | 'hospital' }) {
   const [data, setData] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,9 +51,12 @@ export default function InsightsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="p-6">
-        <PageHeader eyebrow="Hospital" title="Insights"
+        <PageHeader
+          eyebrow={mode === 'hospital' ? 'Hospital management' : 'Hospital'}
+          title="Insights & analytics"
           description="Who is calling, when, about what, and where each call ended."
-          actions={<RangePicker value={period} onChange={setPeriod} />} />
+          actions={<RangePicker value={period} onChange={setPeriod} />}
+        />
         <nav className="mt-5 flex flex-wrap gap-1 rounded-full bg-muted p-1 text-sm font-semibold sm:w-fit" aria-label="Insights sections">
           {TABS.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
@@ -72,8 +75,10 @@ export default function InsightsPage() {
               <Stat loading={loading || !m} label="Calls handled" value={m ? m.calls : '—'} hint={m ? `avg ${Math.floor(m.avg_call_seconds / 60)}m ${m.avg_call_seconds % 60}s each` : ' '} />
               <Stat loading={loading || !m} tone={m?.urgent_caught ? 'danger' : undefined} label="Emergencies caught" value={m ? m.urgent_caught : '—'} hint="told to call 108 / 112" />
             </div>
-            <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-              <Stat loading={loading || !m} label="Cost per minute" value={!m || m.cost_per_min_inr === null ? '—' : `₹${m.cost_per_min_inr}`} hint={!m || m.cost_per_call_inr === null ? 'set COST_PER_MINUTE_INR' : `≈ ₹${m.cost_per_call_inr} per call · ${m.ai_minutes} call minutes`} />
+            <div className={`mt-3 grid gap-3 ${mode === 'hospital' ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]'}`}>
+              {mode === 'admin' && (
+                <Stat loading={loading || !m} label="Cost per minute" value={!m || m.cost_per_min_inr === null ? '—' : `₹${m.cost_per_min_inr}`} hint={!m || m.cost_per_call_inr === null ? 'set COST_PER_MINUTE_INR' : `≈ ₹${m.cost_per_call_inr} per call · ${m.ai_minutes} call minutes`} />
+              )}
               <Stat loading={loading || !m} label="Follow-ups done" value={m ? m.followups_done : '—'} hint={m ? `${m.followups_need_attention} need attention` : ' '} />
               <Card title="Languages callers used">
                 {loading || !m ? (
@@ -103,7 +108,6 @@ export default function InsightsPage() {
             <OverviewMore period={period} Icon={Icon} />
           </>
         )}
-
       </div>
     </div>
   );

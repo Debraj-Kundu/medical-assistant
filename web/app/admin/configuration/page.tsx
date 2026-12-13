@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, FieldErrors, label } from '@/lib/api';
 import { PageHeader, Skeleton } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 const TABS = {
   Identity: ['bot_name', 'hospital_name'],
@@ -76,10 +77,13 @@ export default function Configuration() {
     try {
       setValues(await api('/v1/configuration', { method: 'PUT', body: JSON.stringify(values) }));
       setErrors({});
-      setNotice({ ok: true, text: tab === 'Voice' ? 'Saved. The next call uses this speech-to-text and voice.' : 'Saved. The next call uses these messages.' });
+      const msg = tab === 'Voice' ? 'Saved. The next call uses this speech-to-text and voice.' : 'Saved. The next call uses these messages.';
+      setNotice({ ok: true, text: msg });
+      toast.success('Successfully saved changes.');
     } catch (err) {
       setErrors((err as ApiError).body?.errors ?? {});
       setNotice({ ok: false, text: (err as Error).message });
+      toast.error((err as Error).message);
     }
   };
 

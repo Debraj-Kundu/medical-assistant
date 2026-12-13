@@ -7,6 +7,7 @@ import RoomCall from './RoomCall';
 import { CATEGORY_FIELDS } from '@/lib/fields';
 import EditForm from './EditForm';
 import { Mode, StatusChip, UrgentBadge } from './Inbox';
+import { toast } from './Toast';
 
 type Props = {
   call: Call;
@@ -45,6 +46,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       const err = e as ApiError;
       setErrors(err.body?.errors ?? {});
       setNotice({ ok: false, text: err.message });
+      toast.error(err.message);
       if (err.body?.errors) setEditing(true);
     } finally {
       setBusy(false);
@@ -57,6 +59,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       setErrors({});
       setEditing(false);
       setNotice({ ok: true, text: 'Saved. The AI original is kept.' });
+      toast.success('Successfully edited and saved.');
       await onChanged();
     });
 
@@ -64,12 +67,14 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
     run(async () => {
       await api(`/v1/enquiries/${enquiry!.id}/submit`, { method: 'POST' });
       setNotice({ ok: true, text: 'Enquiry submitted to the hospital.' });
+      toast.success('Successfully submitted to the hospital.');
       await onChanged();
     });
 
   const retry = () =>
     run(async () => {
       await api(`/v1/calls/${call.id}/retry`, { method: 'POST' });
+      toast.info('Retrying call analysis…');
       await onChanged();
     });
 
@@ -77,7 +82,10 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
     run(async () => {
       const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ enquiry_id: enquiry!.id, channel }) });
       if (r.join) setJoin(r.join);
-      else setNotice({ ok: true, text: 'Follow-up call started. Its answers appear below as soon as it ends.' });
+      else {
+        setNotice({ ok: true, text: 'Follow-up call started. Its answers appear below as soon as it ends.' });
+        toast.success('Follow-up call started.');
+      }
     });
 
   // The hospital only ever sees submitted enquiries, so it must not get links to drafts from the same call.

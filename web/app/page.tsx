@@ -60,7 +60,7 @@ function Hero() {
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <TalkButton className="btn" />
-            <Link href="/live" className="btn-ghost">Watch a live call <Icon name="arrow" /></Link>
+            <Link href="/admin/live" className="btn-ghost">Watch a live call <Icon name="arrow" /></Link>
           </div>
           {PHONE ? (
             <p className="mt-6 text-sm text-muted-foreground">
@@ -156,12 +156,12 @@ function Journey() {
 
 function Features() {
   const items: [string, string, string, string][] = [
-    ['live', 'Live copilot', 'The enquiry card fills in while the caller speaks.', '/live'],
-    ['phone', 'Follow-up calls', 'Veda phones patients after the visit and flags anyone worse.', '/followups'],
-    ['globe', 'Doctor–patient interpreter', 'Each side speaks their own language; doses stay exact.', '/interpreter'],
-    ['shield', 'Patient Passport', 'Files move to a partner hospital only after a spoken yes.', '/passport'],
-    ['phone', 'Warm transfer', 'Veda briefs reception, then connects the patient.', '/live'],
-    ['chart', 'Insights and teaching', 'Unanswered questions grouped; answer once, used on every call.', '/insights'],
+    ['live', 'Live copilot', 'The enquiry card fills in while the caller speaks.', '/admin/live'],
+    ['phone', 'Follow-up calls', 'Veda phones patients after the visit and flags anyone worse.', '/admin/followups'],
+    ['globe', 'Doctor–patient interpreter', 'Each side speaks their own language; doses stay exact.', '/admin/interpreter'],
+    ['shield', 'Patient Passport', 'Files move to a partner hospital only after a spoken yes.', '/admin/passport'],
+    ['phone', 'Warm transfer', 'Veda briefs reception, then connects the patient.', '/admin/live'],
+    ['chart', 'Insights and teaching', 'Unanswered questions grouped; answer once, used on every call.', '/admin/insights'],
   ];
   const rows: [string, string, string, boolean][] = [
     ['Priya Nair', 'Book appointment · Orthopaedics', 'Ready', false],
@@ -268,7 +268,7 @@ function Close() {
           <p className="mt-5 max-w-md text-lg leading-relaxed text-muted-foreground">English, Hindi, Hinglish, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi and Odia.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <TalkButton className="btn" label="Start a call" />
-            <Link href="/enquiries" className="btn-ghost">See the front desk</Link>
+            <Link href="/admin/enquiries" className="btn-ghost">See the front desk</Link>
           </div>
         </div>
         <div data-ui className="space-y-3 rounded-[28px] bg-muted p-5">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, label } from '@/lib/api';
 import { Card, CardSkeleton, Icon, ListSkeleton, PageHeader, Pill } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 type Overview = {
   partners: string[];
@@ -58,11 +59,21 @@ export default function Passport() {
     load();
   };
   const addConsent = async () => {
-    await api('/v1/patients/consent', { method: 'POST', body: JSON.stringify({ ...grant, via: 'staff' }) }).catch((e) => setDenied(e.message));
-    setGrant({ mobile: '', hospital: '' });
+    try {
+      await api('/v1/patients/consent', { method: 'POST', body: JSON.stringify({ ...grant, via: 'staff' }) });
+      setGrant({ mobile: '', hospital: '' });
+      toast.success('Consent recorded successfully.');
+      load();
+    } catch (e) {
+      setDenied((e as Error).message);
+      toast.error((e as Error).message);
+    }
+  };
+  const revoke = async (id: string) => {
+    await api(`/v1/patients/consent/${id}/revoke`, { method: 'POST' });
+    toast.info('Consent withdrawn.');
     load();
   };
-  const revoke = async (id: string) => { await api(`/v1/patients/consent/${id}/revoke`, { method: 'POST' }); load(); };
 
   const active = data?.consents.filter((c) => !c.revoked_at).length ?? 0;
   const refused = data?.access_log.filter((l) => !l.allowed).length ?? 0;

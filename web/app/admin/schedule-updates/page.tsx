@@ -6,6 +6,7 @@ import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, timeAgo } from '@/lib/api';
 import { Card, CardSkeleton, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 type Kind = 'late' | 'absent' | 'moved';
 type Patient = { name: string; phone: string; enquiry_id?: string };
@@ -80,10 +81,15 @@ export default function ScheduleUpdates() {
         body: JSON.stringify({ type: kind, doctor, department: dept, delay_minutes: late, new_time: time, note, patients: list, channel }),
       });
       if (r.join) setJoin(r.join);
-      else setMsg({ ok: true, text: `Veda is calling ${r.count} patient${r.count > 1 ? 's' : ''} now.` });
+      else {
+        const text = `Veda is calling ${r.count} patient${r.count > 1 ? 's' : ''} now.`;
+        setMsg({ ok: true, text });
+        toast.success(text);
+      }
       load();
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }

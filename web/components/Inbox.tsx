@@ -39,6 +39,7 @@ const SECTIONS: { key: Section; label: string; hint: string }[] = [
   { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda' },
   { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls' },
 ];
+const HOSPITAL_SECTIONS = SECTIONS.filter((s) => s.key === 'submitted' || s.key === 'transferred');
 
 export default function Inbox({ mode }: { mode: Mode }) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -57,7 +58,15 @@ export default function Inbox({ mode }: { mode: Mode }) {
   const [loadingCall, setLoadingCall] = useState(false);
   const loadRows = useCallback(async () => {
     try {
-      setAll(await api<Row[]>(`/v1/enquiries${mode === 'hospital' ? '?section=submitted' : ''}`));
+      if (mode === 'hospital') {
+        const [submitted, transferred] = await Promise.all([
+          api<Row[]>('/v1/enquiries?section=submitted'),
+          api<Row[]>('/v1/enquiries?section=transferred'),
+        ]);
+        setAll([...submitted, ...transferred]);
+      } else {
+        setAll(await api<Row[]>('/v1/enquiries'));
+      }
       setError(null);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
@@ -171,26 +180,24 @@ export default function Inbox({ mode }: { mode: Mode }) {
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex-1">
             <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary/70">{mode === 'hospital' ? 'Hospital view' : 'Front desk'}</p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-tight">{mode === 'hospital' ? 'Submitted enquiries' : 'Enquiries'}</h1>
+            <h1 className="mt-1 text-[26px] font-semibold tracking-tight">{mode === 'hospital' ? 'Enquiries & transfers' : 'Enquiries'}</h1>
           </div>
-          {mode === 'staff' && (
-            <div className="flex rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Enquiry sections">
-              {SECTIONS.map((s) => (
-                <button key={s.key} role="tab" aria-selected={section === s.key} onClick={() => switchSection(s.key)} title={s.hint}
-                  className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 font-medium transition-colors ${section === s.key ? 'bg-white text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-                  {s.label}
-                  <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${section === s.key ? (s.key === 'inbox' ? 'bg-accent text-forest' : 'bg-forest text-white') : 'bg-white text-muted-foreground'}`}>{count(s.key)}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Enquiry sections">
+            {(mode === 'hospital' ? HOSPITAL_SECTIONS : SECTIONS).map((s) => (
+              <button key={s.key} role="tab" aria-selected={section === s.key} onClick={() => switchSection(s.key)} title={s.hint}
+                className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 font-medium transition-colors ${section === s.key ? 'bg-white text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                {s.label}
+                <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${section === s.key ? (s.key === 'inbox' || (mode === 'hospital' && s.key === 'submitted') ? 'bg-accent text-forest' : 'bg-forest text-white') : 'bg-white text-muted-foreground'}`}>{count(s.key)}</span>
+              </button>
+            ))}
+          </div>
         </div>
         {mode === 'hospital' && (
           <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Stat loading={loading} label="Enquiries received" value={rows.length} hint="checked and sent by the front desk" tone="lime" />
+            <Stat loading={loading} label="Submitted enquiries" value={count('submitted')} hint="checked and sent by the front desk" tone="lime" />
+            <Stat loading={loading} label="Transferred calls" value={count('transferred')} hint="handed to reception by Veda" />
             <Stat loading={loading} label="Appointments" value={rows.filter((r) => r.category === 'book_appointment').length} hint="to confirm with the patient" />
             <Stat loading={loading} label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught on the call" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
-            <Stat loading={loading} label="Branches" value={new Set(rows.map((r) => r.branch_city).filter(Boolean)).size} hint={[...new Set(rows.map((r) => r.branch_city).filter(Boolean))].slice(0, 3).join(' · ') || '—'} />
             <Stat loading={loading} label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
           </div>
         )}

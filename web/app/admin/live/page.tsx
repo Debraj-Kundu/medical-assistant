@@ -86,7 +86,7 @@ export default function Live() {
         <div className="mt-12 flex items-center gap-3">
           <h2 className="text-lg font-semibold">Recent calls</h2>
           <span className="text-sm text-muted-foreground">{recent.length} latest</span>
-          <Link href="/enquiries" className="ml-auto text-sm font-semibold text-primary hover:underline">All enquiries →</Link>
+          <Link href="/admin/enquiries" className="ml-auto text-sm font-semibold text-primary hover:underline">All enquiries →</Link>
         </div>
         <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <ul className="overflow-hidden rounded-2xl border border-border bg-white">
@@ -154,7 +154,7 @@ function CallPreview({ id }: { id: string }) {
             </li>
           ))}
         </ol>
-        <Link href="/enquiries" className="btn-ghost w-full">Open in Enquiries</Link>
+        <Link href="/admin/enquiries" className="btn-ghost w-full">Open in Enquiries</Link>
       </div>
     </div>
   );

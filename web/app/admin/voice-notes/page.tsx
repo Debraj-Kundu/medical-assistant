@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toWav16k } from '@/components/Dictate';
 import { api, timeAgo } from '@/lib/api';
 import { Card, CardSkeleton, Empty, Icon, PageHeader, Pill } from '@/components/ui';
+import { toast } from '@/components/Toast';
 import { DateFilter, dateApplied, TODAY, DateRange, distinct, FilterBar, FilterSelect, inRange } from '@/components/Filters';
 
 type Registered = { enquiry_id: string; name: string | null; reason: string };
@@ -78,9 +79,11 @@ export default function VoiceNotes() {
       await api('/v1/notes', { method: 'POST', body: JSON.stringify({ enquiry_id: who || null, text, author: author || 'Staff', engine }) });
       setText('');
       setEngine(null);
+      toast.success('Voice note saved successfully.');
       load();
     } catch (e) {
       setError((e as Error).message);
+      toast.error((e as Error).message);
     }
   };
 

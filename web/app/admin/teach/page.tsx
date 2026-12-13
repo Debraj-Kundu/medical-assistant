@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, timeAgo } from '@/lib/api';
 import { Card, CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 type Gap = { question: string; count: number; last_asked: string; answered: boolean };
 type Entry = { id: string; question: string; answer: string; created_at: string };
@@ -29,12 +30,18 @@ export default function TeachPage() {
     try {
       await api('/v1/knowledge', { method: 'POST', body: JSON.stringify({ question, answer: drafts[question] ?? '' }) });
       setDrafts({ ...drafts, [question]: '' });
+      toast.success('Successfully taught Veda.');
       load();
     } catch (e) {
       setError((e as Error).message);
+      toast.error((e as Error).message);
     }
   };
-  const forget = async (id: string) => { await api(`/v1/knowledge/${id}`, { method: 'DELETE' }); load(); };
+  const forget = async (id: string) => {
+    await api(`/v1/knowledge/${id}`, { method: 'DELETE' });
+    toast.info('Removed from knowledge base.');
+    load();
+  };
 
   const open = data?.gaps.filter((g) => !g.answered) ?? [];
   const done = data?.gaps.filter((g) => g.answered) ?? [];

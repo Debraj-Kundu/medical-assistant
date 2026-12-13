@@ -6,6 +6,7 @@ import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
 import { Card, CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill, Stat, Tone } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 type Registered = { enquiry_id: string; name: string | null; phone_last4: string | null; reason: string; visit: string | null };
 type Field = { key: string; label: string; placeholder: string; required?: boolean };
@@ -62,11 +63,16 @@ export default function CampaignPage({ c }: { c: Campaign }) {
         method: 'POST', body: JSON.stringify({ campaign: c.id, enquiry_ids: ids, details: d, channel }),
       });
       if (r.join) setJoin(r.join);
-      else setNotice({ ok: true, text: `Veda is calling ${r.count} patient${r.count === 1 ? '' : 's'} now, one by one.` });
+      else {
+        const text = `Veda is calling ${r.count} patient${r.count === 1 ? '' : 's'} now, one by one.`;
+        setNotice({ ok: true, text });
+        toast.success(text);
+      }
       setPicked(new Set());
       load();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }

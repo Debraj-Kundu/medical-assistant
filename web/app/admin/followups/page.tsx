@@ -6,6 +6,7 @@ import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
 import { Card, CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill, Stat, Tone } from '@/components/ui';
+import { toast } from '@/components/Toast';
 
 const STATUS: Record<string, Tone> = { scheduled: 'neutral', calling: 'lime', completed: 'ok', call_later: 'warn', no_answer: 'danger', failed: 'danger' };
 const OUTCOME: Record<string, Tone> = { recovering: 'ok', not_improving: 'danger', emergency: 'danger', wrong_person: 'neutral', call_later: 'warn', incomplete: 'warn' };
@@ -43,10 +44,15 @@ export default function Followups() {
     try {
       const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ enquiry_id: p.enquiry_id, channel }) });
       if (r.join) setJoin(r.join);
-      else setNotice({ ok: true, text: `Veda is calling ${p.name || 'the patient'} now.` });
+      else {
+        const text = `Veda is calling ${p.name || 'the patient'} now.`;
+        setNotice({ ok: true, text });
+        toast.success(text);
+      }
       load();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -91,7 +97,7 @@ export default function Followups() {
                             {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
                           </p>
                         </div>
-                        <a href={`/enquiries?enquiry=${p.enquiry_id}`} className="text-xs font-semibold text-primary hover:underline">History</a>
+                        <a href={`/admin/enquiries?enquiry=${p.enquiry_id}`} className="text-xs font-semibold text-primary hover:underline">History</a>
                         {p.last_followup && <Pill tone={OUTCOME[p.last_followup.outcome ?? ''] ?? STATUS[p.last_followup.status] ?? 'neutral'}>{label(p.last_followup.outcome ?? p.last_followup.status)}</Pill>}
                         <button disabled={busy || !p.phone_last4} onClick={() => start(p, 'phone')} className="btn btn-sm" title={p.phone_last4 ? 'Veda calls the patient now' : 'No mobile number on file'}><Icon name="phone" /> Call</button>
                         <button disabled={busy} onClick={() => start(p, 'browser')} className="btn-ghost btn-sm" title="Test in the browser: you play the patient"><Icon name="mic" /> Test</button>
@@ -155,7 +161,7 @@ function FollowupCard({ f }: { f: Followup }) {
         <Pill tone={STATUS[f.status] ?? 'neutral'} dot={f.status === 'calling'}>{label(f.status)}</Pill>
       </div>
       <p className="mt-3 text-sm"><span className="text-muted-foreground">Visit: </span>{f.reason}</p>
-      {f.enquiry_id && <a href={`/enquiries?enquiry=${f.enquiry_id}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">Open enquiry: all follow-ups and missing info →</a>}
+      {f.enquiry_id && <a href={`/admin/enquiries?enquiry=${f.enquiry_id}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">Open enquiry: all follow-ups and missing info →</a>}
       {(f.outcome || f.outcome_summary) && (
         <div className="mt-3 rounded-xl bg-muted/70 p-3">
           {f.outcome && <Pill tone={OUTCOME[f.outcome] ?? 'neutral'}>{label(f.outcome)}</Pill>}
