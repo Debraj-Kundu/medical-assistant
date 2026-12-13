@@ -13,8 +13,9 @@ log = logging.getLogger("live_analysis")
 STATE_DIR = Path(os.getenv("KEYS_STATE_DIR", "/tmp"))
 
 
-def keys(name: str) -> list[str]:
-    return [k.strip() for k in os.getenv(name, "").split(",") if k.strip()]
+def keys(name: str, saved: str | None = None) -> list[str]:
+    """Keys from Settings > Voice when saved there, else from the environment variable."""
+    return [k.strip() for k in (saved or os.getenv(name, "")).split(",") if k.strip()]
 
 
 def _next_turn(name: str) -> int:
@@ -33,9 +34,9 @@ def _next_turn(name: str) -> int:
         return int.from_bytes(os.urandom(2), "big")
 
 
-def rotated(name: str) -> list[str]:
+def rotated(name: str, saved: str | None = None) -> list[str]:
     """All keys for `name`, starting with the one whose turn it is."""
-    ks = keys(name)
+    ks = keys(name, saved)
     if len(ks) < 2:
         return ks
     i = _next_turn(name) % len(ks)

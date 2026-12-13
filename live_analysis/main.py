@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 import logging
 import os
 import sys
@@ -11,13 +12,13 @@ from livekit import api, rtc
 from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, UserInputTranscribedEvent, cli
 from livekit.agents import inference, llm as lk_llm, stt as lk_stt, tts as lk_tts
 from livekit.agents.voice import room_io
-from livekit.plugins import cartesia, noise_cancellation, openai, sarvam, silero
+from livekit.plugins import elevenlabs, cartesia, noise_cancellation, openai, sarvam, silero
 
 import backend
 import redflags
 import keys
 import spool
-from agents import (CAMPAIGN_TAGS, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
+from agents import (CAMPAIGN_TAGS, VedaAgent, hand_to_reception, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
                     returning_greeting, clean, last_language, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
@@ -37,6 +38,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Silence check-ins: the first ask after this many seconds of silence, then the wait after each of the 3 asks.
 SILENCE_FIRST = 10.0
 SILENCE_WAITS = (10, 8, 5)
+# Unclear audio: the caller spoke at least this long but no usable words came through (bad line, distortion,
+# slurred speech). Counted with note_unclear; the third try in a row goes to reception.
+UNCLEAR_MIN_SPEECH = 0.8
+UNCLEAR_WAIT = 2.0
 
 # Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
 # voice (sonic-3 voices speak any of their languages).
@@ -57,9 +62,30 @@ CARTESIA_VOICES = {
 CARTESIA_CODES = {"od": "or"}
 
 
-def cartesia_voice(lang: str) -> tuple[str, str]:
-    """(Cartesia language code, voice id) for one of our language codes."""
-    return CARTESIA_CODES.get(lang, lang), CARTESIA_VOICES.get(lang, CARTESIA_VOICES["hi"])
+def cartesia_voice(lang: str, chosen: dict[str, str] | None = None) -> tuple[str, str]:
+    """(Cartesia language code, voice id) for one of our language codes. Settings > Voice can pick other voices."""
+    voices = {**CARTESIA_VOICES, **(chosen or {})}
+    return CARTESIA_CODES.get(lang, lang), voices.get(lang, voices["hi"])
+
+
+def provider_order(saved: str | None, available: dict[str, list], default: str) -> list[str]:
+    """Provider names in the saved order, keeping only those that are known and have a key. If that leaves none
+    (every chosen provider lacks a key), fall back to the default order so the call still has a voice."""
+    names = [n.strip() for n in (saved or default).split(",") if n.strip() in available]
+    usable = [n for n in dict.fromkeys(names) if available[n]]
+    if not usable:
+        usable = [n for n in default.split(",") if available[n]]
+        log.warning("none of the chosen providers (%s) has a key; using %s", saved, usable)
+    return usable
+
+
+def per_language(messages: dict, key: str) -> dict[str, str]:
+    """A per-language voice map saved in Settings > Voice (a JSON object of language -> voice), or {} if unset or unreadable."""
+    try:
+        m = json.loads(messages.get(key) or "{}")
+        return {k: v for k, v in m.items() if isinstance(v, str) and v} if isinstance(m, dict) else {}
+    except ValueError:
+        return {}
 
 # Render (and most hosts) tell a web service which port to bind through $PORT. 8081 is the local default.
 HEALTH_PORT = int(os.getenv("PORT", "8081"))
@@ -93,7 +119,7 @@ async def load_knowledge_base() -> str:
 
 async def load_messages() -> dict[str, str]:
     messages = json.loads((ROOT / "configurations" / "messages.json").read_text(encoding="utf-8"))
-    messages.update(await backend.get("/v1/configuration", timeout=3) or {})
+    messages.update(await backend.get("/v1/configuration/agent", timeout=3) or {})
     names = {"{bot_name}": messages["bot_name"], "{hospital_name}": messages["hospital_name"]}
     for key, value in messages.items():
         for placeholder, name in names.items():
@@ -263,31 +289,64 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:
             log.exception("egress failed to start; call continues without a recording")
 
-    # Each part has a backup, so one provider failing mid-call does not drop the patient:
-    # Sarvam -> OpenAI for speech-to-text (Sarvam detects the language and handles Hinglish; Cartesia's STT cannot), gpt-4.1 -> gpt-4.1-mini for the model.
+    # Each part has a backup, so one provider failing mid-call does not drop the patient. Settings > Voice picks which
+    # provider goes first for speech-to-text and for the voice; the others back it up in the order below.
+    # gpt-4.1 -> gpt-4.1-mini for the model. A provider with no key set is skipped.
     vad = ctx.proc.userdata["vad"]
-    # Voice: Cartesia sonic-3 first (fastest), then Sarvam, then OpenAI. Without CARTESIA_API_KEY Sarvam leads.
     # Several keys per provider (comma separated) take turns call by call; the rest back up the first (keys.py).
-    sarvam_keys = keys.rotated("SARVAM_API_KEY")
-    code, vid = cartesia_voice(state.language or "en")
+    # Keys saved in Settings > Voice win over .env.
+    m = state.messages
+    sarvam_keys = keys.rotated("SARVAM_API_KEY", m.get("sarvam_api_key"))
+    openai_key = keys.keys("OPENAI_API_KEY", m.get("openai_api_key"))[:1]
+    openai_kw = {"api_key": openai_key[0]} if openai_key else {}
+    sarvam_stt = [sarvam.STT(api_key=k, model="saaras:v3", mode="transcribe", language="unknown") for k in sarvam_keys]
+    openai_stt = [openai.STT(model="gpt-4o-mini-transcribe", detect_language=True, **openai_kw)]
+    # Settings > Voice sets the order; a provider left out is switched off, one without a key is skipped.
+    stt_by_name = {"sarvam": sarvam_stt, "openai": openai_stt}
+    stt_names = provider_order(state.messages.get("stt_order"), stt_by_name, "sarvam,openai")
+    stts = [s for n in stt_names for s in stt_by_name[n]]
+
+    # Voices per provider and language from Settings > Voice; a language left blank uses the provider's default voice.
+    lang0 = state.language or "en"
+    chosen = per_language(state.messages, "cartesia_voices")
+    sarvam_by_lang = per_language(state.messages, "sarvam_voices")
+    eleven_by_lang = per_language(state.messages, "elevenlabs_voices")
+    openai_by_lang = per_language(state.messages, "openai_voices")
+    sarvam_default = state.messages.get("sarvam_speaker") or "priya"
+    eleven_default = state.messages.get("elevenlabs_voice") or os.getenv("ELEVEN_VOICE_ID") or ""
+    openai_default = state.messages.get("openai_voice") or "shimmer"
+    code, vid = cartesia_voice(lang0, chosen)
     # speed 0.95: a touch unhurried for older callers; emotion and pauses come per sentence from the model's tags.
     cartesia_voices = [cartesia.TTS(api_key=k, model="sonic-3", language=code, voice=vid, sample_rate=24000, speed=0.95)
-                       for k in keys.rotated("CARTESIA_API_KEY")]
-    state.expressive = bool(cartesia_voices) and kind != "interpreter"
-    sarvam_voices = [sarvam.TTS(api_key=k, model="bulbul:v3", speaker="priya", speech_sample_rate=24000) for k in sarvam_keys]
+                       for k in keys.rotated("CARTESIA_API_KEY", m.get("cartesia_api_key"))]
+    sarvam_voices = [sarvam.TTS(api_key=k, model="bulbul:v3", speaker=sarvam_by_lang.get(lang0, sarvam_default),
+                                speech_sample_rate=24000) for k in sarvam_keys]
+    openai_voices = [openai.TTS(model="gpt-4o-mini-tts", voice=openai_by_lang.get(lang0, openai_default), **openai_kw)]
+    # ElevenLabs: only with a key (Settings or ELEVEN_API_KEY). The voice comes from Settings, else ELEVEN_VOICE_ID. No language is forced:
+    # the multilingual models read the script they are given (Hindi, Tamil and others).
+    eleven_voice = eleven_by_lang.get(lang0, eleven_default)
+    eleven_key = keys.keys("ELEVEN_API_KEY", m.get("elevenlabs_api_key"))[:1]
+    eleven_voices = [elevenlabs.TTS(api_key=eleven_key[0], voice_id=eleven_voice,
+                                    model=m.get("elevenlabs_model") or "eleven_flash_v2_5",
+                                    **({"base_url": os.environ["ELEVEN_BASE_URL"]} if os.getenv("ELEVEN_BASE_URL") else {}))
+                     ] if eleven_key and eleven_voice else []
+    tts_by_name = {"cartesia": cartesia_voices, "sarvam": sarvam_voices, "elevenlabs": eleven_voices, "openai": openai_voices}
+    tts_names = provider_order(state.messages.get("tts_order"), tts_by_name, "cartesia,sarvam,elevenlabs,openai")
+    voice_order = [tts_by_name[n] for n in tts_names]
+    voices = [v for group in voice_order for v in group]
+    # Emotion and pause tags only when Cartesia actually leads (other voices would read the tags aloud).
+    leading = next(g for g in voice_order if g)
+    state.expressive = leading is cartesia_voices and kind != "interpreter"
+    log.info("voice setup: speech-to-text %s, voice %s", " > ".join(stt_names), " > ".join(tts_names))
     temperature = 0.3 if kind != "interpreter" else 0
     session = AgentSession(
         vad=vad,
-        stt=lk_stt.FallbackAdapter(
-            [*(sarvam.STT(api_key=k, model="saaras:v3", mode="transcribe", language="unknown") for k in sarvam_keys),
-             openai.STT(model="gpt-4o-mini-transcribe", detect_language=True)],
-            vad=vad,
-        ),
+        stt=lk_stt.FallbackAdapter(stts, vad=vad),
         llm=lk_llm.FallbackAdapter(
             [openai.LLM(model="gpt-4.1", temperature=temperature), openai.LLM(model="gpt-4.1-mini", temperature=temperature)],
             attempt_timeout=8.0,
         ),
-        tts=lk_tts.FallbackAdapter([*cartesia_voices, *sarvam_voices, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
+        tts=lk_tts.FallbackAdapter(voices, sample_rate=24000),
         user_away_timeout=SILENCE_FIRST,
         # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
@@ -341,11 +400,17 @@ async def entrypoint(ctx: JobContext) -> None:
     ))
 
     def speak_in(lang: str) -> None:
+        # Every provider moves to that language's voice, so whichever one is speaking sounds right.
         for v in sarvam_voices:
-            v.update_options(target_language_code=f"{lang}-IN")
-        code, vid = cartesia_voice(lang)
+            v.update_options(target_language_code=f"{lang}-IN", speaker=sarvam_by_lang.get(lang, sarvam_default))
+        code, vid = cartesia_voice(lang, chosen)
         for v in cartesia_voices:
             v.update_options(language=code, voice=vid)
+        for v in eleven_voices:
+            if eleven_by_lang.get(lang, eleven_default):
+                v.update_options(voice_id=eleven_by_lang.get(lang, eleven_default))
+        for v in openai_voices:
+            v.update_options(voice=openai_by_lang.get(lang, openai_default))
 
     def interp_send(event: dict) -> None:
         """Interpreter page: one labelled line (Doctor / Patient said, or Veda's translation for one of them)."""
@@ -361,6 +426,8 @@ async def entrypoint(ctx: JobContext) -> None:
             "language": str(event.language) if event.language else None,
             "item_id": event.item_id,
         }, reliable=False)
+        if any(c.isalnum() for c in event.transcript):
+            heard["words_at"] = time.monotonic()  # real words, even partial ones: the unclear-audio check stands down
         if not event.is_final:
             return
         language = last_language(event.transcript, (event.language or "").split("-")[0])
@@ -442,10 +509,32 @@ async def entrypoint(ctx: JobContext) -> None:
             await backend.post("/v1/telephony/silence-callback", {"phone": state.caller_phone, "name": name or None, "language": state.language})
         session.shutdown()
 
+    heard = {"words_at": 0.0, "spoke_at": 0.0}
+
+    async def check_unclear(spoke_at: float) -> None:
+        """The caller spoke but no words came through: ask them to repeat; the third time in a row, reception."""
+        await asyncio.sleep(UNCLEAR_WAIT)
+        if heard["words_at"] >= spoke_at or state.is_transferred or not isinstance(session.current_agent, VedaAgent):
+            return
+        state.unclear += 1
+        log.info("unclear audio: caller spoke but no words came through (%d in a row)", state.unclear)
+        if state.copilot:
+            state.copilot.add_line("user", "(unclear audio)")
+        if state.unclear >= 3:
+            hand_to_reception(session, state, "could not understand the caller after three tries (unclear audio or bad line)")
+            return
+        session.generate_reply(instructions=in_language(
+            "Sorry, the line is not clear and I could not hear that properly. Could you please say it again, a little slowly?"))
+
     @session.on("user_state_changed")
     def on_user_state(event) -> None:
         telemetry.emit("user_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
+        if event.old_state == "speaking" and kind != "interpreter" and heard["spoke_at"] \
+                and time.monotonic() - heard["spoke_at"] >= UNCLEAR_MIN_SPEECH:
+            asyncio.create_task(check_unclear(heard["spoke_at"]))
         if event.new_state == "speaking":
+            # Only while Veda is quiet: noise or Veda's own echo during her reply must not count as a try.
+            heard["spoke_at"] = time.monotonic() if session.agent_state != "speaking" else 0.0
             if silence["task"] and not silence["task"].done():
                 silence["task"].cancel()  # the caller is back: start the count again next time
             silence["task"] = None
