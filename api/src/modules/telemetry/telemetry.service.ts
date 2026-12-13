@@ -35,7 +35,8 @@ export type TelemetryRoomSummary = {
 };
 
 const ROOM_PATTERN = /^veda-[A-Za-z0-9-]+$/;
-const RETENTION_SECONDS = Number(process.env.TELEMETRY_RETENTION_SECONDS || 7 * 24 * 60 * 60);
+const configuredRetention = Number(process.env.TELEMETRY_RETENTION_SECONDS || 7 * 24 * 60 * 60);
+const RETENTION_SECONDS = Number.isFinite(configuredRetention) && configuredRetention > 0 ? configuredRetention : 7 * 24 * 60 * 60;
 const MEMORY_LIMIT = 2000;
 
 @Injectable()
@@ -96,15 +97,22 @@ export class TelemetryService {
         const metadata = await this.redis.mGet(names.map((name) => this.metaKey(name)));
         return metadata
           .map((value) => value ? JSON.parse(value) as TelemetryRoomSummary : null)
-          .filter((value): value is TelemetryRoomSummary => Boolean(value));
+          .filter((value): value is TelemetryRoomSummary => Boolean(value))
+          .map((value) => ({ ...value, status: this.currentRoomStatus(value) }));
       } catch (error) {
         this.redisReady = false;
         this.logger.warn(`telemetry room index read failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     return [...this.roomMeta.values()]
+      .map((value) => ({ ...value, status: this.currentRoomStatus(value) }))
       .sort((a, b) => (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0))
       .slice(0, limit);
+  }
+
+  private currentRoomStatus(room: TelemetryRoomSummary): TelemetryRoomSummary['status'] {
+    if (room.status === 'ended') return 'ended';
+    return room.lastEventAt && Date.now() / 1000 - room.lastEventAt <= 10 ? 'active' : 'stale';
   }
 
   private async connectRedis() {
