@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, timeAgo } from '@/lib/api';
-import { Card, Empty, Icon, PageHeader, Pill } from '@/components/ui';
+import { Card, CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill } from '@/components/ui';
 
 type Gap = { question: string; count: number; last_asked: string; answered: boolean };
 type Entry = { id: string; question: string; answer: string; created_at: string };
@@ -49,41 +49,49 @@ export default function TeachPage() {
           <Card title={<span className="flex items-center gap-2">Teach Veda <Pill tone="lime">{open.length} open</Pill></span>}
             action={<span className="text-xs text-muted-foreground">Most asked first</span>}>
             <p className="-mt-1 mb-4 text-sm text-muted-foreground">Questions callers asked that Veda could not answer. Type the answer once and every next call uses it.</p>
-            <ul className="space-y-3">
-              {open.map((g) => (
-                <li key={g.question} className="rounded-2xl border border-border p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="grid h-8 min-w-8 place-items-center rounded-full bg-forest px-2 text-xs font-bold text-accent tabular-nums">×{g.count}</span>
-                    <p className="flex-1 pt-1 font-semibold">{g.question}</p>
-                    <span className="pt-1 text-xs text-muted-foreground">{timeAgo(g.last_asked)}</span>
-                  </div>
-                  <div className="mt-3 flex gap-2">
-                    <input placeholder="The answer Veda should give…" value={drafts[g.question] ?? ''} maxLength={2000}
-                      onChange={(e) => setDrafts({ ...drafts, [g.question]: e.target.value })} />
-                    <button onClick={() => teach(g.question)} disabled={(drafts[g.question] ?? '').trim().length < 2} className="btn shrink-0">Teach</button>
-                  </div>
-                </li>
-              ))}
-              {data && !open.length && <Empty icon={<Icon name="check" />} title="Nothing left to teach">Every question callers asked has an answer.</Empty>}
-            </ul>
+            {!data && !error ? (
+              <div className="space-y-3">{[0, 1, 2].map((i) => <CardSkeleton key={i} lines={1} />)}</div>
+            ) : (
+              <ul className="fade-in space-y-3">
+                {open.map((g) => (
+                  <li key={g.question} className="rounded-2xl border border-border p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-8 min-w-8 place-items-center rounded-full bg-forest px-2 text-xs font-bold text-accent tabular-nums">×{g.count}</span>
+                      <p className="flex-1 pt-1 font-semibold">{g.question}</p>
+                      <span className="pt-1 text-xs text-muted-foreground">{timeAgo(g.last_asked)}</span>
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <input placeholder="The answer Veda should give…" value={drafts[g.question] ?? ''} maxLength={2000}
+                        onChange={(e) => setDrafts({ ...drafts, [g.question]: e.target.value })} />
+                      <button onClick={() => teach(g.question)} disabled={(drafts[g.question] ?? '').trim().length < 2} className="btn shrink-0">Teach</button>
+                    </div>
+                  </li>
+                ))}
+                {data && !open.length && <Empty icon={<Icon name="check" />} title="Nothing left to teach">Every question callers asked has an answer.</Empty>}
+              </ul>
+            )}
           </Card>
 
           <Card title={`What the team taught (${kb.length})`}>
-            <ul className="space-y-2">
-              {done.map((g) => (
-                <li key={g.question} className="flex items-center gap-2 rounded-xl bg-accent/25 px-3 py-2 text-sm"><Icon name="check" className="h-4 w-4 text-ok" />{g.question}</li>
-              ))}
-              {kb.map((e) => (
-                <li key={e.id} className="group rounded-xl border border-border p-3 text-sm">
-                  <div className="flex items-start gap-2">
-                    <p className="flex-1 font-semibold">{e.question}</p>
-                    <button onClick={() => forget(e.id)} className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive">Remove</button>
-                  </div>
-                  <p className="mt-1 text-muted-foreground">{e.answer}</p>
-                </li>
-              ))}
-              {!kb.length && <li className="text-sm text-muted-foreground">Nothing added yet.</li>}
-            </ul>
+            {!data && !error ? (
+              <ListSkeleton rows={4} compact />
+            ) : (
+              <ul className="fade-in space-y-2">
+                {done.map((g) => (
+                  <li key={g.question} className="flex items-center gap-2 rounded-xl bg-accent/25 px-3 py-2 text-sm"><Icon name="check" className="h-4 w-4 text-ok" />{g.question}</li>
+                ))}
+                {kb.map((e) => (
+                  <li key={e.id} className="group rounded-xl border border-border p-3 text-sm">
+                    <div className="flex items-start gap-2">
+                      <p className="flex-1 font-semibold">{e.question}</p>
+                      <button onClick={() => forget(e.id)} className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive">Remove</button>
+                    </div>
+                    <p className="mt-1 text-muted-foreground">{e.answer}</p>
+                  </li>
+                ))}
+                {!kb.length && <li className="text-sm text-muted-foreground">Nothing added yet.</li>}
+              </ul>
+            )}
           </Card>
         </div>
       </div>

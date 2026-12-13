@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
-import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
+import { Card, CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill, Stat, Tone } from '@/components/ui';
 
 type Registered = { enquiry_id: string; name: string | null; phone_last4: string | null; reason: string; visit: string | null };
 type Field = { key: string; label: string; placeholder: string; required?: boolean };
@@ -26,6 +26,8 @@ const STATUS: Record<string, Tone> = { scheduled: 'neutral', calling: 'lime', co
 export default function CampaignPage({ c }: { c: Campaign }) {
   const [patients, setPatients] = useState<Registered[]>([]);
   const [all, setAll] = useState<Followup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingPatients, setLoadingPatients] = useState(true);
   const { shown: rows, bar: filterBar, filtered } = useOutreachFilters(all);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
@@ -35,11 +37,11 @@ export default function CampaignPage({ c }: { c: Campaign }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    () => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && f.notice?.campaign === c.id))).catch(() => {}),
+    () => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && f.notice?.campaign === c.id))).catch(() => {}).finally(() => setLoading(false)),
     [c.id],
   );
   useEffect(() => {
-    api<Registered[]>('/v1/followups/patients').then(setPatients).catch(() => {});
+    api<Registered[]>('/v1/followups/patients').then(setPatients).catch(() => {}).finally(() => setLoadingPatients(false));
     load();
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
@@ -81,36 +83,42 @@ export default function CampaignPage({ c }: { c: Campaign }) {
         <div className="mt-6">{filterBar}</div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Called" value={rows.length} hint="in total" />
-          <Stat label="Said yes" value={yes} hint={c.good.map(label).join(' or ')} tone="lime" />
-          <Stat label="Need attention" value={attention} hint="team should call back" tone={attention ? 'danger' : undefined} />
-          <Stat label="In progress" value={going} hint="calling or queued" />
+          <Stat loading={loading} label="Called" value={rows.length} hint="in total" />
+          <Stat loading={loading} label="Said yes" value={yes} hint={c.good.map(label).join(' or ')} tone="lime" />
+          <Stat loading={loading} label="Need attention" value={attention} hint="team should call back" tone={attention ? 'danger' : undefined} />
+          <Stat loading={loading} label="In progress" value={going} hint="calling or queued" />
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <Card title={`Who to call${picked.size ? ` · ${picked.size} picked` : ''}`}
             action={<button className="text-xs font-semibold text-primary" onClick={() => setPicked(picked.size ? new Set() : new Set(shown.filter((p) => p.phone_last4).map((p) => p.enquiry_id)))}>{picked.size ? 'Clear' : 'Pick all'}</button>}>
             <input placeholder="Search by name or visit" value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} />
-            <ul className="mt-3 max-h-[360px] divide-y divide-border overflow-y-auto">
-              {shown.map((p) => {
-                const on = picked.has(p.enquiry_id);
-                return (
-                  <li key={p.enquiry_id}>
-                    <label className="flex cursor-pointer items-center gap-3 py-3">
-                      <input type="checkbox" className="h-4 w-4 accent-[var(--color-primary)]" checked={on}
-                        onChange={() => { const n = new Set(picked); if (on) n.delete(p.enquiry_id); else n.add(p.enquiry_id); setPicked(n); }} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold"><PatientLink enquiryId={p.enquiry_id}>{p.name || 'Name not given'}</PatientLink></span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-            {!patients.length && <p className="py-6 text-center text-sm text-muted-foreground">No registered patients yet. Anyone who books with Veda appears here.</p>}
+            {loadingPatients ? (
+              <div className="mt-3"><ListSkeleton rows={4} compact /></div>
+            ) : (
+              <>
+                <ul className="mt-3 max-h-[360px] divide-y divide-border overflow-y-auto">
+                  {shown.map((p) => {
+                    const on = picked.has(p.enquiry_id);
+                    return (
+                      <li key={p.enquiry_id}>
+                        <label className="flex cursor-pointer items-center gap-3 py-3">
+                          <input type="checkbox" className="h-4 w-4 accent-[var(--color-primary)]" checked={on}
+                            onChange={() => { const n = new Set(picked); if (on) n.delete(p.enquiry_id); else n.add(p.enquiry_id); setPicked(n); }} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-semibold"><PatientLink enquiryId={p.enquiry_id}>{p.name || 'Name not given'}</PatientLink></span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {p.reason}{p.visit ? ` · visit ${p.visit}` : ''} · {p.phone_last4 ? `Mobile ••••••${p.phone_last4}` : 'No mobile (web call)'}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!patients.length && <p className="py-6 text-center text-sm text-muted-foreground">No registered patients yet. Anyone who books with Veda appears here.</p>}
+              </>
+            )}
           </Card>
 
           {join ? <RoomCall join={join} onEnd={() => { setJoin(null); setTimeout(load, 1500); }} className="h-[460px]" /> : (
@@ -141,26 +149,34 @@ export default function CampaignPage({ c }: { c: Campaign }) {
         </div>
 
         <h2 className="mt-10 text-lg font-semibold">Calls and answers</h2>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          {rows.map((f) => (
-            <div key={f.id} className={`rounded-2xl border bg-white p-5 ${f.needs_attention ? 'border-destructive/30 ring-4 ring-destructive/5' : 'border-border'}`}>
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold"><PatientLink enquiryId={f.enquiry_id}>{f.patient_name || 'Unknown'}</PatientLink></p>
-                  <p className="text-xs text-muted-foreground">{f.channel === 'browser' ? 'Browser test' : `Mobile ••••••${f.phone.slice(-4)}`} · {timeAgo(f.created_at)}{f.attempts > 1 ? ` · try ${f.attempts}` : ''}</p>
+        {loading ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => <CardSkeleton key={i} lines={2} />)}
+          </div>
+        ) : (
+          <>
+            <div className="fade-in mt-4 grid gap-3 md:grid-cols-2">
+              {rows.map((f) => (
+                <div key={f.id} className={`rounded-2xl border bg-white p-5 ${f.needs_attention ? 'border-destructive/30 ring-4 ring-destructive/5' : 'border-border'}`}>
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold"><PatientLink enquiryId={f.enquiry_id}>{f.patient_name || 'Unknown'}</PatientLink></p>
+                      <p className="text-xs text-muted-foreground">{f.channel === 'browser' ? 'Browser test' : `Mobile ••••••${f.phone.slice(-4)}`} · {timeAgo(f.created_at)}{f.attempts > 1 ? ` · try ${f.attempts}` : ''}</p>
+                    </div>
+                    <Pill tone={STATUS[f.status] ?? 'neutral'} dot={f.status === 'calling'}>{label(f.status)}</Pill>
+                  </div>
+                  {(f.outcome || f.outcome_summary) && (
+                    <div className="mt-3 rounded-xl bg-muted/70 p-3">
+                      {f.outcome && <Pill tone={c.good.includes(f.outcome) ? 'ok' : f.needs_attention ? 'danger' : 'neutral'}>{label(f.outcome)}</Pill>}
+                      {f.outcome_summary && <p className="mt-2 text-sm leading-relaxed">{f.outcome_summary}</p>}
+                    </div>
+                  )}
                 </div>
-                <Pill tone={STATUS[f.status] ?? 'neutral'} dot={f.status === 'calling'}>{label(f.status)}</Pill>
-              </div>
-              {(f.outcome || f.outcome_summary) && (
-                <div className="mt-3 rounded-xl bg-muted/70 p-3">
-                  {f.outcome && <Pill tone={c.good.includes(f.outcome) ? 'ok' : f.needs_attention ? 'danger' : 'neutral'}>{label(f.outcome)}</Pill>}
-                  {f.outcome_summary && <p className="mt-2 text-sm leading-relaxed">{f.outcome_summary}</p>}
-                </div>
-              )}
+              ))}
             </div>
-          ))}
-        </div>
-        {!rows.length && (filtered && all.length ? <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p> : <Empty icon={<Icon name="phone" />} title="No calls yet">Pick patients above and press Call.</Empty>)}
+            {!rows.length && (filtered && all.length ? <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p> : <Empty icon={<Icon name="phone" />} title="No calls yet">Pick patients above and press Call.</Empty>)}
+          </>
+        )}
       </div>
     </div>
   );

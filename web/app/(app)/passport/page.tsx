@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, label } from '@/lib/api';
-import { Card, Icon, PageHeader, Pill } from '@/components/ui';
+import { Card, CardSkeleton, Icon, ListSkeleton, PageHeader, Pill } from '@/components/ui';
 
 type Overview = {
   partners: string[];
@@ -22,6 +22,7 @@ export default function Passport() {
   const [hospital, setHospital] = useState('');
   const [mobile, setMobile] = useState('');
   const [record, setRecord] = useState<PatientFile | null>(null);
+  const [loadingRecord, setLoadingRecord] = useState(false);
   const [denied, setDenied] = useState<string | null>(null);
   const [grant, setGrant] = useState({ mobile: '', hospital: '' });
 
@@ -31,10 +32,13 @@ export default function Passport() {
   const view = async () => {
     setRecord(null);
     setDenied(null);
+    setLoadingRecord(true);
     try {
       setRecord(await api<PatientFile>(`/v1/patients/record?mobile=${encodeURIComponent(mobile)}&hospital=${encodeURIComponent(hospital)}`));
     } catch (e) {
       setDenied((e as ApiError).message);
+    } finally {
+      setLoadingRecord(false);
     }
     load();
   };
@@ -43,10 +47,13 @@ export default function Passport() {
     setRecord(null);
     setDenied(null);
     setHospital(c.granted_to);
+    setLoadingRecord(true);
     try {
       setRecord(await api<PatientFile>(`/v1/patients/record/by-consent/${c.id}`));
     } catch (e) {
       setDenied((e as ApiError).message);
+    } finally {
+      setLoadingRecord(false);
     }
     load();
   };
@@ -97,7 +104,12 @@ export default function Passport() {
                 <div><p className="font-semibold">Access refused</p><p className="mt-0.5">{denied}. This attempt was logged.</p></div>
               </div>
             )}
-            {record ? (
+            {loadingRecord ? (
+              <div className="mt-5 space-y-3">
+                <CardSkeleton lines={2} />
+                <CardSkeleton lines={3} />
+              </div>
+            ) : record ? (
               <div className="mt-5 space-y-3">
                 <div className="overflow-hidden rounded-2xl bg-forest text-white">
                   <div className="flex items-start gap-4 p-5">
@@ -160,36 +172,44 @@ export default function Passport() {
                 <datalist id="partners">{data?.partners.map((p) => <option key={p} value={p} />)}</datalist>
                 <button onClick={addConsent} disabled={!grant.mobile || !grant.hospital} className="btn-ghost">Record</button>
               </div>
-              <ul className="mt-4 space-y-2">
-                {data?.consents.map((c) => (
-                  <li key={c.id} className={`flex items-center gap-3 rounded-xl p-3 ${c.revoked_at ? 'bg-muted/50 opacity-60' : 'bg-muted'}`}>
-                    <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-primary ring-1 ring-border"><Icon name={c.granted_via === 'voice' ? 'mic' : 'user'} className="h-4 w-4" /></span>
-                    <div className="min-w-0 flex-1 text-sm">
-                      <p className={`truncate font-semibold ${c.revoked_at ? 'line-through' : ''}`}>{c.patient ?? 'Unknown'} → {c.granted_to}</p>
-                      <p className="text-xs text-muted-foreground">{c.mobile} · {c.granted_via === 'voice' ? 'by voice' : 'by staff'}</p>
-                    </div>
-                    {c.revoked_at ? <Pill>Withdrawn</Pill> : <button onClick={() => revoke(c.id)} className="text-xs font-semibold text-muted-foreground hover:text-destructive">Withdraw</button>}
-                  </li>
-                ))}
-                {data && !data.consents.length && <li className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">No consents yet. Ask Veda on a call: “Share my file with Sunrise Clinic.”</li>}
-              </ul>
+              {!data ? (
+                <div className="mt-4"><ListSkeleton rows={3} compact /></div>
+              ) : (
+                <ul className="fade-in mt-4 space-y-2">
+                  {data.consents.map((c) => (
+                    <li key={c.id} className={`flex items-center gap-3 rounded-xl p-3 ${c.revoked_at ? 'bg-muted/50 opacity-60' : 'bg-muted'}`}>
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-primary ring-1 ring-border"><Icon name={c.granted_via === 'voice' ? 'mic' : 'user'} className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1 text-sm">
+                        <p className={`truncate font-semibold ${c.revoked_at ? 'line-through' : ''}`}>{c.patient ?? 'Unknown'} → {c.granted_to}</p>
+                        <p className="text-xs text-muted-foreground">{c.mobile} · {c.granted_via === 'voice' ? 'by voice' : 'by staff'}</p>
+                      </div>
+                      {c.revoked_at ? <Pill>Withdrawn</Pill> : <button onClick={() => revoke(c.id)} className="text-xs font-semibold text-muted-foreground hover:text-destructive">Withdraw</button>}
+                    </li>
+                  ))}
+                  {!data.consents.length && <li className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">No consents yet. Ask Veda on a call: “Share my file with Sunrise Clinic.”</li>}
+                </ul>
+              )}
             </Card>
 
             <Card title="Access log" pad={false}>
-              <ul className="max-h-80 overflow-y-auto">
-                {data?.access_log.map((l) => (
-                  <li key={l.id} className="flex items-center gap-3 border-b border-border px-5 py-3 text-sm last:border-0">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${l.allowed ? 'bg-ok' : 'bg-destructive'}`} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{l.hospital}</p>
-                      <p className="truncate text-xs text-muted-foreground">{label(l.action)}{l.patient ? ` · ${l.patient}` : ''}</p>
-                    </div>
-                    <Pill tone={l.allowed ? 'ok' : 'danger'}>{l.allowed ? 'Allowed' : 'Refused'}</Pill>
-                    <span className="w-28 shrink-0 text-right text-xs text-muted-foreground">{when(l.at)}</span>
-                  </li>
-                ))}
-                {data && !data.access_log.length && <li className="p-5 text-sm text-muted-foreground">No look-ups yet.</li>}
-              </ul>
+              {!data ? (
+                <div className="px-5 py-2"><ListSkeleton rows={4} compact /></div>
+              ) : (
+                <ul className="fade-in max-h-80 overflow-y-auto">
+                  {data.access_log.map((l) => (
+                    <li key={l.id} className="flex items-center gap-3 border-b border-border px-5 py-3 text-sm last:border-0">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${l.allowed ? 'bg-ok' : 'bg-destructive'}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{l.hospital}</p>
+                        <p className="truncate text-xs text-muted-foreground">{label(l.action)}{l.patient ? ` · ${l.patient}` : ''}</p>
+                      </div>
+                      <Pill tone={l.allowed ? 'ok' : 'danger'}>{l.allowed ? 'Allowed' : 'Refused'}</Pill>
+                      <span className="w-28 shrink-0 text-right text-xs text-muted-foreground">{when(l.at)}</span>
+                    </li>
+                  ))}
+                  {!data.access_log.length && <li className="p-5 text-sm text-muted-foreground">No look-ups yet.</li>}
+                </ul>
+              )}
             </Card>
           </div>
         </div>

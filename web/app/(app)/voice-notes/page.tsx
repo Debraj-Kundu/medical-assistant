@@ -4,7 +4,7 @@ import PatientLink from '@/components/PatientLink';
 import { useEffect, useRef, useState } from 'react';
 import { toWav16k } from '@/components/Dictate';
 import { api, timeAgo } from '@/lib/api';
-import { Card, Empty, Icon, PageHeader, Pill } from '@/components/ui';
+import { Card, CardSkeleton, Empty, Icon, PageHeader, Pill } from '@/components/ui';
 import { DateFilter, dateApplied, TODAY, DateRange, distinct, FilterBar, FilterSelect, inRange } from '@/components/Filters';
 
 type Registered = { enquiry_id: string; name: string | null; reason: string };
@@ -14,6 +14,7 @@ type Note = { id: string; enquiry_id: string | null; patient_name: string | null
 export default function VoiceNotes() {
   const [patients, setPatients] = useState<Registered[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [loading, setLoading] = useState(true);
   const [who, setWho] = useState('');
   const [author, setAuthor] = useState('');
   const [state, setState] = useState<'idle' | 'recording' | 'working'>('idle');
@@ -22,7 +23,7 @@ export default function VoiceNotes() {
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
 
-  const load = () => api<Note[]>('/v1/notes').then(setNotes).catch(() => {});
+  const load = () => api<Note[]>('/v1/notes').then(setNotes).catch(() => {}).finally(() => setLoading(false));
   useEffect(() => {
     api<Registered[]>('/v1/followups/patients').then(setPatients).catch(() => {});
     load();
@@ -140,20 +141,28 @@ export default function VoiceNotes() {
             <FilterSelect label="Written by" value={nAuthor} onChange={setNAuthor} options={distinct(notes.map((n) => n.author))} />
           </FilterBar>
         </div>
-        <div className="mt-4 space-y-3">
-          {shownNotes.map((n) => (
-            <div key={n.id} className="rounded-2xl border border-border bg-white p-5">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <PatientLink enquiryId={n.enquiry_id} className="font-semibold">{n.patient_name || 'General note'}</PatientLink>
-                <span className="text-muted-foreground">· {n.author} · {timeAgo(n.created_at)}</span>
-                {n.engine === 'wispr' && <Pill tone="lime">Wispr Flow</Pill>}
-              </div>
-              <p className="mt-2 whitespace-pre-wrap leading-relaxed">{n.text}</p>
+        {loading ? (
+          <div className="mt-4 space-y-3">
+            {[0, 1, 2].map((i) => <CardSkeleton key={i} lines={2} />)}
+          </div>
+        ) : (
+          <>
+            <div className="fade-in mt-4 space-y-3">
+              {shownNotes.map((n) => (
+                <div key={n.id} className="rounded-2xl border border-border bg-white p-5">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <PatientLink enquiryId={n.enquiry_id} className="font-semibold">{n.patient_name || 'General note'}</PatientLink>
+                    <span className="text-muted-foreground">· {n.author} · {timeAgo(n.created_at)}</span>
+                    {n.engine === 'wispr' && <Pill tone="lime">Wispr Flow</Pill>}
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap leading-relaxed">{n.text}</p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {notes.length > 0 && !shownNotes.length && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No notes match these filters.</p>}
-        {!notes.length && <Empty icon={<Icon name="note" />} title="No notes yet">Press the microphone and speak your first note.</Empty>}
+            {notes.length > 0 && !shownNotes.length && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No notes match these filters.</p>}
+            {!notes.length && <Empty icon={<Icon name="note" />} title="No notes yet">Press the microphone and speak your first note.</Empty>}
+          </>
+        )}
       </div>
     </div>
   );

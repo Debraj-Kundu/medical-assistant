@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, timeAgo } from '@/lib/api';
-import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
+import { Card, CardSkeleton, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
 
 type Kind = 'late' | 'absent' | 'moved';
 type Patient = { name: string; phone: string; enquiry_id?: string };
@@ -40,6 +40,7 @@ function preview(k: Kind, doctor: string, dept: string, late: number, time: stri
 
 export default function ScheduleUpdates() {
   const [all, setAll] = useState<Followup[]>([]);
+  const [loading, setLoading] = useState(true);
   const { shown: rows, bar: filterBar, filtered } = useOutreachFilters(all, { notice: true });
   const [kind, setKind] = useState<Kind>('late');
   const [doctor, setDoctor] = useState('');
@@ -52,7 +53,7 @@ export default function ScheduleUpdates() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}), []);
+  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}).finally(() => setLoading(false)), []);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
@@ -112,10 +113,10 @@ export default function ScheduleUpdates() {
       {filterBar}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Patients told" value={reached} hint="heard the update" tone="forest" />
-        <Stat label="Saved a wasted trip" value={count((f) => f.outcome === 'reschedule' || f.outcome === 'cancel')} hint="moved or cancelled" tone="lime" />
-        <Stat label="Need a new date" value={count((f) => f.outcome === 'reschedule')} hint="front desk to confirm" />
-        <Stat label="Not reached" value={count((f) => f.status === 'no_answer' || f.status === 'failed')} hint="after 3 tries" tone="danger" />
+        <Stat loading={loading} label="Patients told" value={reached} hint="heard the update" tone="forest" />
+        <Stat loading={loading} label="Saved a wasted trip" value={count((f) => f.outcome === 'reschedule' || f.outcome === 'cancel')} hint="moved or cancelled" tone="lime" />
+        <Stat loading={loading} label="Need a new date" value={count((f) => f.outcome === 'reschedule')} hint="front desk to confirm" />
+        <Stat loading={loading} label="Not reached" value={count((f) => f.status === 'no_answer' || f.status === 'failed')} hint="after 3 tries" tone="danger" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -218,8 +219,14 @@ export default function ScheduleUpdates() {
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">Sent updates</h2>
-        {!batches.length && filtered && all.length > 0 && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p>}
-        {!batches.length && !(filtered && all.length > 0) && <Empty icon={<Icon name="clock" className="h-5 w-5" />} title="No schedule updates yet">When a doctor or service is late or away, send one update and Veda calls every patient.</Empty>}
+        {loading ? (
+          <div className="space-y-3">
+            {[0, 1].map((i) => <CardSkeleton key={i} lines={3} />)}
+          </div>
+        ) : (
+          <>
+            {!batches.length && filtered && all.length > 0 && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p>}
+            {!batches.length && !(filtered && all.length > 0) && <Empty icon={<Icon name="clock" className="h-5 w-5" />} title="No schedule updates yet">When a doctor or service is late or away, send one update and Veda calls every patient.</Empty>}
         {batches.map((b) => {
           const n = b[0].notice;
           const done = b.filter((f) => f.outcome).length;
@@ -250,6 +257,8 @@ export default function ScheduleUpdates() {
             </Card>
           );
         })}
+          </>
+        )}
       </section>
     </div>
     </div>
