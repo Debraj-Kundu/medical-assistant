@@ -23,6 +23,17 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redisdata:/data
+
   api:
     build:
       context: .
@@ -30,6 +41,9 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://veda:veda@postgres:5432/veda}
       DIRECT_URL: ${DIRECT_URL:-postgresql://veda:veda@postgres:5432/veda}
+      REDIS_URL: redis://redis:6379
+      TELEMETRY_SHARED_SECRET: ${TELEMETRY_SHARED_SECRET:-veda-local-telemetry}
+      TELEMETRY_RETENTION_SECONDS: ${TELEMETRY_RETENTION_SECONDS:-604800}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: "4000"
       <<: *livekit
@@ -43,6 +57,8 @@ services:
       - "4000:4000"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   web:
@@ -75,6 +91,11 @@ services:
       SUPABASE_RECORDINGS_BUCKET: ${SUPABASE_RECORDINGS_BUCKET:-}
       LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-veda}
       API_URL: http://api:4000
+      TELEMETRY_URL: http://api:4000
+      TELEMETRY_SHARED_SECRET: ${TELEMETRY_SHARED_SECRET:-veda-local-telemetry}
+      OPENAI_GPT41_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_INPUT_PRICE_PER_1M:-2.00}
+      OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M:-0.50}
+      OPENAI_GPT41_OUTPUT_PRICE_PER_1M: ${OPENAI_GPT41_OUTPUT_PRICE_PER_1M:-8.00}
       RECEPTION_PHONE: ${RECEPTION_PHONE:-}
       CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
       ELEVEN_API_KEY: ${ELEVEN_API_KEY:-}
@@ -104,3 +125,4 @@ services:
 volumes:
   agent_spool:
   pgdata:
+  redisdata:
