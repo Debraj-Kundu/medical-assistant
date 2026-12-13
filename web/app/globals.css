@@ -148,18 +148,28 @@ select.filter-control option { background: #fff; color: var(--foreground); font-
 @keyframes fillin { from { background: var(--accent); } to { background: transparent; } }
 .fresh { animation: fillin 1.6s ease-out; }
 
-/* Smooth shimmer ("shading effect") for loading states, in Veda's sage palette. */
+/* Smooth shimmer ("shading effect") for loading states, matched to Veda's forest + lime palette. */
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
 .shimmer {
-  background: linear-gradient(90deg, #edf2e9 25%, #f8fbf6 50%, #edf2e9 75%);
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--primary) 18%, var(--muted)) 25%,
+    color-mix(in oklab, var(--accent) 55%, var(--muted)) 50%,
+    color-mix(in oklab, var(--primary) 18%, var(--muted)) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.6s ease-in-out infinite;
 }
 .shimmer-dark {
-  background: linear-gradient(90deg, rgb(255 255 255 / .10) 25%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / .10) 75%);
+  background: linear-gradient(
+    90deg,
+    rgb(198 241 157 / .14) 25%,
+    rgb(198 241 157 / .34) 50%,
+    rgb(198 241 157 / .14) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.6s ease-in-out infinite;
 }
