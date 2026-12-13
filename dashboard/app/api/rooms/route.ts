@@ -23,7 +23,7 @@ function isAgent(participant: any) {
   return Boolean(participant?.permission?.agent) || String(participant?.kind ?? '').toLowerCase().includes('agent');
 }
 
-async function historicalRooms(): Promise<HistoricalRoom[]> {
+async function historicalRooms(): Promise<{ rooms: HistoricalRoom[]; error: string | null }> {
   const upstream = (process.env.TELEMETRY_API_URL || process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '');
   const secret = process.env.TELEMETRY_SHARED_SECRET || 'veda-local-telemetry';
   try {
@@ -31,11 +31,11 @@ async function historicalRooms(): Promise<HistoricalRoom[]> {
       headers: { 'x-telemetry-secret': secret },
       cache: 'no-store',
     });
-    if (!response.ok) return [];
+    if (!response.ok) return { rooms: [], error: `Telemetry API returned ${response.status}` };
     const body = await response.json() as { rooms?: HistoricalRoom[] };
-    return body.rooms ?? [];
-  } catch {
-    return [];
+    return { rooms: body.rooms ?? [], error: null };
+  } catch (error) {
+    return { rooms: [], error: error instanceof Error ? error.message : 'Telemetry API unavailable.' };
   }
 }
 
@@ -58,13 +58,13 @@ function historyToSummary(room: HistoricalRoom) {
 
 export async function GET() {
   const historical = await historicalRooms();
-  const historySummaries = historical.map(historyToSummary);
+  const historySummaries = historical.rooms.map(historyToSummary);
   const host = livekitHost();
   const key = process.env.LIVEKIT_API_KEY;
   const secret = process.env.LIVEKIT_API_SECRET;
 
   if (!host || !key || !secret) {
-    return NextResponse.json({ rooms: historySummaries, configured: false, error: 'LiveKit credentials are not configured.' }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ rooms: historySummaries, configured: false, error: 'LiveKit credentials are not configured.', telemetryError: historical.error }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   try {
@@ -97,8 +97,8 @@ export async function GET() {
     const activeNames = new Set(activeSummaries.map((room) => room.name));
     const merged = [...activeSummaries, ...historySummaries.filter((room) => !activeNames.has(room.name))]
       .sort((a, b) => (a.status === 'active' ? -1 : 1) - (b.status === 'active' ? -1 : 1) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
-    return NextResponse.json({ rooms: merged, configured: true, demo: process.env.DASHBOARD_DEMO === 'true' }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ rooms: merged, configured: true, demo: process.env.DASHBOARD_DEMO === 'true', telemetryError: historical.error }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return NextResponse.json({ rooms: historySummaries, configured: true, error: error instanceof Error ? error.message : 'Unable to list LiveKit rooms.' }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ rooms: historySummaries, configured: true, error: error instanceof Error ? error.message : 'Unable to list LiveKit rooms.', telemetryError: historical.error }, { headers: { 'Cache-Control': 'no-store' } });
   }
 }

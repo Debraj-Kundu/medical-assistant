@@ -99,8 +99,8 @@ class TelemetryPublisher:
         self,
         room: rtc.Room,
         room_name: str,
-        state: Any,
-        session: Any,
+        state: Any | None,
+        session: Any | None,
         started_at: float,
         telemetry_url: str,
         shared_secret: str,
@@ -125,9 +125,15 @@ class TelemetryPublisher:
         self.task = asyncio.create_task(self._drain())
         self.snapshot_task = asyncio.create_task(self._snapshot_loop())
 
+    def attach(self, *, state: Any | None = None, session: Any | None = None) -> None:
+        if state is not None:
+            self.state = state
+        if session is not None:
+            self.session = session
+
     @property
     def current_agent(self) -> str:
-        return self.state.agents_visited[-1] if self.state.agents_visited else "IntakeAgent"
+        return self.state.agents_visited[-1] if self.state and self.state.agents_visited else "IntakeAgent"
 
     def emit(self, event_type: str, payload: dict | None = None, *, reliable: bool = True) -> None:
         if self.closed:
@@ -224,17 +230,18 @@ class TelemetryPublisher:
 
     def snapshot(self) -> dict[str, Any]:
         conversation = []
-        for item in self.session.history.items[-80:]:
-            if getattr(item, "type", None) != "message" or getattr(item, "role", None) not in ("user", "assistant"):
-                continue
-            conversation.append({
-                "id": getattr(item, "id", f"history-{len(conversation)}"),
-                "role": item.role,
-                "text": item.text_content or "",
-                "ts": getattr(item, "created_at", time.time()),
-                "interrupted": getattr(item, "interrupted", False),
-                "metrics": jsonable(getattr(item, "metrics", {})),
-            })
+        if self.session is not None:
+            for item in self.session.history.items[-80:]:
+                if getattr(item, "type", None) != "message" or getattr(item, "role", None) not in ("user", "assistant"):
+                    continue
+                conversation.append({
+                    "id": getattr(item, "id", f"history-{len(conversation)}"),
+                    "role": item.role,
+                    "text": item.text_content or "",
+                    "ts": getattr(item, "created_at", time.time()),
+                    "interrupted": getattr(item, "interrupted", False),
+                    "metrics": jsonable(getattr(item, "metrics", {})),
+                })
         participants = []
         for participant in self.room.remote_participants.values():
             participants.append({
@@ -245,8 +252,8 @@ class TelemetryPublisher:
                 "speaking": participant.is_speaking,
             })
         return {
-            "agent_state": enum_value(getattr(self.session, "agent_state", "initializing")),
-            "user_state": enum_value(getattr(self.session, "user_state", "listening")),
+            "agent_state": enum_value(getattr(self.session, "agent_state", "initializing")) if self.session else "initializing",
+            "user_state": enum_value(getattr(self.session, "user_state", "listening")) if self.session else "listening",
             "current_agent": self.current_agent,
             "conversation": conversation,
             "tools": list(self.tool_runs.values())[-40:],

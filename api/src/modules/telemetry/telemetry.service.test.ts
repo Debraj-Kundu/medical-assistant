@@ -73,3 +73,51 @@ test('keeps completed room metadata and final LLM cost available', async () => {
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('reads the Redis room index newest-first without an invalid rank LIMIT', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  process.env.REDIS_URL = '';
+  try {
+    const telemetry = new TelemetryService();
+    const calls: unknown[] = [];
+    const now = Date.now() / 1000;
+    const redis = {
+      zRange: async (...args: unknown[]) => {
+        calls.push(args);
+        return ['veda-new-room', 'veda-old-room'];
+      },
+      mGet: async (names: string[]) => names.map((name) => JSON.stringify({ name: name.replace('veda:telemetry:meta:', ''), latestSeq: 3, status: 'active', lastEventAt: now, startedAt: now * 1000, endedAt: null, participantCount: 2, agentName: 'IntakeAgent', llmCost: null })),
+    };
+    (telemetry as any).redis = redis;
+    (telemetry as any).redisReady = true;
+
+    const rooms = await telemetry.listRooms(1);
+
+    assert.equal(rooms.length, 1);
+    assert.equal(rooms[0]?.name, 'veda-new-room');
+    assert.deepEqual((calls[0] as unknown[]).slice(0, 3), ['veda:telemetry:rooms', 0, -1]);
+    assert.deepEqual((calls[0] as unknown[])[3], { REV: true });
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
+test('keeps Redis available for stream reads when room listing temporarily fails', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  process.env.REDIS_URL = '';
+  try {
+    const telemetry = new TelemetryService();
+    (telemetry as any).redis = {
+      zRange: async () => { throw new Error('room index unavailable'); },
+    };
+    (telemetry as any).redisReady = true;
+
+    await telemetry.listRooms();
+
+    assert.equal((telemetry as any).redisReady, true);
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
