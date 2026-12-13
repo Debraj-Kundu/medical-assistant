@@ -1,5 +1,6 @@
 export type AgentState = 'initializing' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'unknown';
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'error';
+export type TelemetryStreamStatus = 'waiting' | 'live' | 'stale' | 'ended';
 
 export type RoomSummary = {
   name: string;
@@ -45,6 +46,9 @@ export type ToolRun = {
 
 export type RoomTelemetry = {
   connection: ConnectionState;
+  streamStatus: TelemetryStreamStatus;
+  telemetryReady: boolean;
+  lastSeq: number;
   agentState: AgentState;
   userState: string;
   currentAgent: string;
@@ -64,6 +68,9 @@ export type RoomTelemetry = {
 
 export const emptyTelemetry = (): RoomTelemetry => ({
   connection: 'connecting',
+  streamStatus: 'waiting',
+  telemetryReady: false,
+  lastSeq: 0,
   agentState: 'initializing',
   userState: 'listening',
   currentAgent: 'IntakeAgent',

@@ -13,10 +13,13 @@ from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorTyp
 from livekit.plugins import openai, sarvam, silero
 
 from agents import CallState, IntakeAgent
-from telemetry import SUBSCRIBE_TOPIC, TelemetryPublisher, enum_value, jsonable
+from telemetry import TelemetryPublisher, enum_value, jsonable
 
 ROOT = Path(__file__).resolve().parent.parent
 API_URL = os.getenv("API_URL", "http://localhost:4000")
+TELEMETRY_URL = os.getenv("TELEMETRY_URL", API_URL)
+TELEMETRY_SHARED_SECRET = os.getenv("TELEMETRY_SHARED_SECRET", "veda-local-telemetry")
+LOAD_THRESHOLD = float(os.getenv("LIVEKIT_LOAD_THRESHOLD", "0.95"))
 AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "veda")
 REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_KEY", "SARVAM_API_KEY"]
 RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID",
@@ -117,22 +120,17 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-# No warm idle process: a second copy of the VAD model would push the 512 MB free instance out of memory.
-# The job process starts when a call arrives. Long shutdown window: the call is posted to the API
-# during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
-# Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
-# load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
-# One instance serves one caller at a time on the free tier, so refusing work by load does not help.
-# THREAD: run each call in a thread of this process instead of a separate process. A separate process loads the
-# whole voice stack again (about 150 MB each, plus helpers), which was pushing the 512 MB free instance over its limit.
+# Keep one prewarmed process available so the worker can accept a call without loading
+# the voice stack in the registration/heartbeat process. The count is configurable for
+# constrained deployments; production should use at least one idle process.
 server = AgentServer(
     setup_fnc=prewarm,
-    job_executor_type=JobExecutorType.THREAD,
-    num_idle_processes=0,
+    job_executor_type=JobExecutorType.PROCESS,
+    num_idle_processes=int(os.getenv("LIVEKIT_IDLE_PROCESSES", "1")),
     port=HEALTH_PORT,
     shutdown_process_timeout=180.0,
     initialize_process_timeout=60.0,
-    load_threshold=float("inf"),
+    load_threshold=LOAD_THRESHOLD,
 )
 
 
@@ -140,14 +138,9 @@ server = AgentServer(
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
     started = datetime.now(timezone.utc)
+    log.info("agent connected to room %s", ctx.room.name)
     messages = await load_messages()
-    state = CallState(messages=messages, knowledge_base=load_knowledge_base())
-
-    recording_url = None
-    try:
-        recording_url = await start_recording(ctx)
-    except Exception:
-        log.exception("egress failed to start; call continues without a recording")
+    state = CallState(messages=messages, knowledge_base=await asyncio.to_thread(load_knowledge_base))
 
     voice = sarvam.TTS(model="bulbul:v3", speaker="priya", speech_sample_rate=24000)
     session = AgentSession(
@@ -156,21 +149,30 @@ async def entrypoint(ctx: JobContext) -> None:
         llm=openai.LLM(model="gpt-4.1", temperature=0.3),
         tts=voice,
     )
-    telemetry = TelemetryPublisher(ctx.room, ctx.room.name, state, session, started.timestamp())
+    telemetry = TelemetryPublisher(
+        ctx.room,
+        ctx.room.name,
+        state,
+        session,
+        started.timestamp(),
+        TELEMETRY_URL,
+        TELEMETRY_SHARED_SECRET,
+    )
 
-    @ctx.room.on("data_received")
-    def receive_dashboard_message(packet) -> None:
-        if packet.topic != SUBSCRIBE_TOPIC or not packet.participant:
-            return
+    recording_url: str | None = None
+
+    async def record_in_background() -> None:
+        nonlocal recording_url
         try:
-            message = json.loads(packet.data.decode("utf-8"))
+            recording_url = await start_recording(ctx)
+            if recording_url:
+                log.info("recording started for room %s", ctx.room.name)
         except Exception:
-            return
-        identity = packet.participant.identity
-        if message.get("type") == "subscribe" and identity.startswith("dashboard-"):
-            telemetry.subscribe(identity)
-        elif message.get("type") == "unsubscribe" and identity.startswith("dashboard-"):
-            telemetry.unsubscribe(identity)
+            log.exception("egress failed to start; call continues without a recording")
+
+    # Recording is auxiliary work. Starting it after telemetry/session setup keeps room
+    # observability and the first voice turn out of the recording service's critical path.
+    recording_task = asyncio.create_task(record_in_background())
 
     @session.on("user_input_transcribed")
     def follow_language(event: UserInputTranscribedEvent) -> None:
@@ -214,6 +216,10 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_user_state_changed(event) -> None:
         telemetry.emit("user_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
 
+    @session.on("metrics_collected")
+    def on_metrics(event) -> None:
+        telemetry.emit("metrics", {"metrics": jsonable(event.metrics)}, reliable=False)
+
     @session.on("session_usage_updated")
     def on_usage(event) -> None:
         telemetry.emit("usage", {"usage": jsonable(event.usage)})
@@ -229,12 +235,17 @@ async def entrypoint(ctx: JobContext) -> None:
     telemetry.emit("session_started", {"room": ctx.room.name})
 
     async def on_shutdown() -> None:
+        try:
+            await asyncio.wait_for(asyncio.shield(recording_task), timeout=3)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
         lines = []
         for item in session.history.items:
             if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
                 continue
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
             lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
+        telemetry.emit("snapshot", telemetry.snapshot())
         telemetry.emit("session_ended", {"reason": "shutdown"})
         await telemetry.close()
         await post_call({

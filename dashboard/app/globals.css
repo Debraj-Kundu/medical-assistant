@@ -34,6 +34,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .brand-subtitle { margin-top: 2px; color: var(--dim); font-size: 10px; letter-spacing: .03em; }
 .topbar-center { display: flex; align-items: center; gap: 17px; color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
 .system-status, .tiny-live { display: inline-flex; align-items: center; gap: 7px; color: var(--green); font-size: 10px; font-family: var(--mono); }
+.tiny-live.waiting, .tiny-live.stale, .live-mark.waiting, .live-mark.stale { color: var(--amber); }
+.tiny-live.ended, .live-mark.ended { color: var(--dim); }
 .system-status > span, .tiny-live > span, .live-mark > span, .connection-badge > span { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 11px var(--green); }
 .topbar-divider { width: 1px; height: 16px; background: var(--border); }
 .topbar-muted { color: var(--dim); }
@@ -95,6 +97,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .connection-badge { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-family: var(--mono); font-size: 9px; text-transform: uppercase; }
 .connection-badge.connected { border-color: #315d4b; color: var(--green); }
 .connection-badge.reconnecting, .connection-badge.connecting { color: var(--amber); }
+.connection-badge.live { border-color: #315d4b; color: var(--green); }
+.connection-badge.waiting, .connection-badge.stale { border-color: #67532d; color: var(--amber); }
+.connection-badge.ended { color: var(--dim); }
 .connection-badge.error { border-color: #6b3d49; color: var(--red); }
 .icon-button { display: grid; place-items: center; width: 31px; height: 31px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--muted); cursor: pointer; }
 .icon-button:hover { color: var(--text); border-color: #46617b; }

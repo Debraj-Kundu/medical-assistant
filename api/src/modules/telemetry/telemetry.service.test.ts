@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { TelemetryService } from './telemetry.service';
+
+const envelope = (seq: number, type: string, payload: Record<string, unknown>) => ({
+  v: 1 as const,
+  id: `test-${seq}`,
+  seq,
+  room: 'veda-test-room',
+  type,
+  ts: Date.now() / 1000,
+  agent: 'IntakeAgent',
+  payload,
+});
+
+test('returns a snapshot plus only events after that snapshot', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  process.env.REDIS_URL = '';
+  try {
+    const telemetry = new TelemetryService();
+    await telemetry.ingest({ events: [
+      envelope(1, 'session_started', {}),
+      envelope(2, 'snapshot', { conversation: [] }),
+      envelope(3, 'conversation', { role: 'user', text: 'hello' }),
+    ] });
+
+    const initial = await telemetry.read('veda-test-room', 0);
+    assert.equal(initial.snapshot?.seq, 2);
+    assert.deepEqual(initial.events.map((event) => event.seq), [3]);
+    assert.equal(initial.latestSeq, 3);
+
+    const resumed = await telemetry.read('veda-test-room', 2);
+    assert.equal(resumed.snapshot, null);
+    assert.deepEqual(resumed.events.map((event) => event.seq), [3]);
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
+test('rejects telemetry from rooms outside the Veda namespace', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  process.env.REDIS_URL = '';
+  try {
+    const telemetry = new TelemetryService();
+    const invalid = { ...envelope(1, 'snapshot', {}), room: 'other-room' };
+    await assert.rejects(() => telemetry.ingest({ events: [invalid] }));
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
