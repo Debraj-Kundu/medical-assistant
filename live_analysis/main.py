@@ -13,6 +13,7 @@ from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorTyp
 from livekit.plugins import openai, sarvam, silero
 
 from agents import CallState, IntakeAgent
+from telemetry import SUBSCRIBE_TOPIC, TelemetryPublisher, enum_value, jsonable
 
 ROOT = Path(__file__).resolve().parent.parent
 API_URL = os.getenv("API_URL", "http://localhost:4000")
@@ -155,6 +156,21 @@ async def entrypoint(ctx: JobContext) -> None:
         llm=openai.LLM(model="gpt-4.1", temperature=0.3),
         tts=voice,
     )
+    telemetry = TelemetryPublisher(ctx.room, ctx.room.name, state, session, started.timestamp())
+
+    @ctx.room.on("data_received")
+    def receive_dashboard_message(packet) -> None:
+        if packet.topic != SUBSCRIBE_TOPIC or not packet.participant:
+            return
+        try:
+            message = json.loads(packet.data.decode("utf-8"))
+        except Exception:
+            return
+        identity = packet.participant.identity
+        if message.get("type") == "subscribe" and identity.startswith("dashboard-"):
+            telemetry.subscribe(identity)
+        elif message.get("type") == "unsubscribe" and identity.startswith("dashboard-"):
+            telemetry.unsubscribe(identity)
 
     @session.on("user_input_transcribed")
     def follow_language(event: UserInputTranscribedEvent) -> None:
@@ -162,6 +178,55 @@ async def entrypoint(ctx: JobContext) -> None:
             language = event.language.split("-")[0]
             if language in {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}:
                 voice.update_options(target_language_code=f"{language}-IN")
+        telemetry.emit("transcript_partial", {
+            "text": event.transcript,
+            "is_final": event.is_final,
+            "language": str(event.language) if event.language else None,
+            "item_id": event.item_id,
+        }, reliable=False)
+
+    @session.on("conversation_item_added")
+    def on_conversation_item(event) -> None:
+        item = event.item
+        if getattr(item, "type", None) == "message":
+            telemetry.emit("conversation", {
+                "id": item.id,
+                "role": item.role,
+                "text": item.text_content or "",
+                "interrupted": item.interrupted,
+                "metrics": jsonable(item.metrics),
+            })
+        elif getattr(item, "type", None) == "agent_handoff":
+            telemetry.emit("handoff", {
+                "old_agent_id": item.old_agent_id,
+                "new_agent_id": item.new_agent_id,
+            })
+
+    @session.on("tool_execution_updated")
+    def on_tool_execution(event) -> None:
+        telemetry.emit("tool", jsonable(event))
+
+    @session.on("agent_state_changed")
+    def on_agent_state_changed(event) -> None:
+        telemetry.emit("agent_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
+
+    @session.on("user_state_changed")
+    def on_user_state_changed(event) -> None:
+        telemetry.emit("user_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
+
+    @session.on("session_usage_updated")
+    def on_usage(event) -> None:
+        telemetry.emit("usage", {"usage": jsonable(event.usage)})
+
+    @session.on("overlapping_speech")
+    def on_overlap(event) -> None:
+        telemetry.emit("overlap", jsonable(event), reliable=False)
+
+    @session.on("error")
+    def on_agent_error(event) -> None:
+        telemetry.emit("error", {"error": str(getattr(event, "error", event)), "source": type(getattr(event, "source", None)).__name__})
+
+    telemetry.emit("session_started", {"room": ctx.room.name})
 
     async def on_shutdown() -> None:
         lines = []
@@ -170,6 +235,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 continue
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
             lines.append({"role": item.role, "content": item.text_content, "start_ms": start_ms})
+        telemetry.emit("session_ended", {"reason": "shutdown"})
+        await telemetry.close()
         await post_call({
             "room_name": ctx.room.name,
             "started_at": started.isoformat(),
