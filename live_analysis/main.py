@@ -29,6 +29,9 @@ RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPA
              "SUPABASE_S3_SECRET_ACCESS_KEY", "SUPABASE_RECORDINGS_BUCKET"]
 SARVAM_LANGS = {"en", "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "od"}
 IST = timezone(timedelta(hours=5, minutes=30))
+# Silence check-ins: the first ask after this many seconds of silence, then the wait after each of the 3 asks.
+SILENCE_FIRST = 10.0
+SILENCE_WAITS = (10, 8, 5)
 
 # Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
 # voice (sonic-3 voices speak any of their languages).
@@ -239,10 +242,16 @@ async def entrypoint(ctx: JobContext) -> None:
         recent = await backend.get("/v1/calls/recent", {"phone": state.caller_phone, "days": 180}, timeout=3) or {}
         if recent.get("calls_this_week") and recent.get("language") in SARVAM_LANGS:
             state.language = recent["language"]
+    # A call-back after a silent call: open in the caller's language and say why we are calling.
+    silence_retry = meta.get("reason") == "silence"
+    if silence_retry and meta.get("language") in SARVAM_LANGS:
+        state.language = meta["language"]
     if state.followup:
         n = state.followup.get("notice") or {}
         tag = CAMPAIGN_TAGS.get(n.get("campaign"), "Schedule update") if state.followup.get("kind") == "notice" else "Follow-up"
         state.copilot.details.update({"full_name": state.followup.get("patient_name"), "notes": f'{tag}: {state.followup.get("reason")}'})
+    # Show the call on Live calls (and in the side-menu count) as soon as it starts, before anyone speaks.
+    asyncio.create_task(state.copilot.publish())
 
     recording_url = None
     if kind != "interpreter":
@@ -276,7 +285,7 @@ async def entrypoint(ctx: JobContext) -> None:
             attempt_timeout=8.0,
         ),
         tts=lk_tts.FallbackAdapter([*cartesia_voices, *sarvam_voices, openai.TTS(model="gpt-4o-mini-tts", voice="shimmer")], sample_rate=24000),
-        user_away_timeout=12.0,
+        user_away_timeout=SILENCE_FIRST,
         # LiveKit Cloud's end-of-turn model (English and Hindi) waits while a caller pauses mid-sentence instead of
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
         turn_handling={"turn_detection": inference.TurnDetector(version="v1", local_fallback=False)},
@@ -338,23 +347,48 @@ async def entrypoint(ctx: JobContext) -> None:
                 to = "patient" if state.language == state.interpreter_langs[0] else "doctor"
                 interp_send({"kind": "translated", "speaker": to, "text": clean(item.text_content)})
 
-    # Silence: after 12 s of nobody speaking, ask once; if still silent after another 12 s, close the call politely.
-    away = {"asked": False}
+    # Silence: after 10 s with no words, ask if the caller is there, up to 3 times, waiting 10 s, 8 s and then 5 s
+    # after each ask. Any word from the caller starts over. Still silent: say goodbye by name and, on a phone call,
+    # ring them straight back once (a follow-up is flagged for the team instead).
+    silence: dict = {"task": None}
+
+    def in_language(text: str) -> str:
+        if state.language == "en":
+            return f"Say only this, nothing added: {text}"
+        return f"Say only this, in {LANGUAGE_NAMES.get(state.language, 'Hindi')} in its own script, same meaning, nothing added: {text}"
+
+    async def check_in() -> None:
+        for i, wait in enumerate(SILENCE_WAITS):
+            ask = "Hello, are you there?" if i < 2 else "Hello? I still cannot hear you. Are you there?"
+            await session.generate_reply(instructions=in_language(ask))
+            await asyncio.sleep(wait)
+        name = (state.copilot.details.get("full_name") or "").strip()
+        hospital = state.messages.get("hospital_name", "the hospital")
+        thanks = f"Thank you for calling {hospital}{', ' + name if name else ''}."
+        callback_ok = kind in ("intake", "callback") and state.caller_phone and not silence_retry
+        if callback_ok:
+            text = f"{thanks} We could not hear you, so we will call you back on this number right away."
+        elif kind == "followup":
+            text = f"Thank you for your time{', ' + name if name else ''}. We could not hear you, so our team will call you back shortly."
+            state.followup_result = {"outcome": "call_later", "summary": "Could not hear the patient after 3 check-ins; call again.", "needs_attention": True}
+        else:
+            text = f"{thanks} We could not hear you, so we are ending this call. Please call us again any time."
+        state.copilot.set_flag(silent_hangup=True)
+        await session.generate_reply(instructions=in_language(text), allow_interruptions=False)
+        if callback_ok:
+            await backend.post("/v1/telephony/silence-callback", {"phone": state.caller_phone, "name": name or None, "language": state.language})
+        session.shutdown()
 
     @session.on("user_state_changed")
     def on_user_state(event) -> None:
-        if event.new_state != "away" or kind == "interpreter":
-            if event.new_state == "speaking":
-                away["asked"] = False
+        if event.new_state == "speaking":
+            if silence["task"] and not silence["task"].done():
+                silence["task"].cancel()  # the caller is back: start the count again next time
+            silence["task"] = None
             return
-        if not away["asked"]:
-            away["asked"] = True
-            session.generate_reply(instructions="The caller has been silent. Ask briefly, in their language, whether they are still there.")
-        else:
-            async def close() -> None:
-                await session.say("I can't hear you, so I'll end this call now. Please call us again anytime. Thank you!", allow_interruptions=False)
-                session.shutdown()
-            asyncio.create_task(close())
+        if event.new_state != "away" or kind == "interpreter" or state.is_transferred or silence["task"]:
+            return
+        silence["task"] = asyncio.create_task(check_in())
 
     async def on_shutdown() -> None:
         state.copilot.details["spoken_language"] = state.language  # caller ID: a repeat caller is answered in it next time
@@ -438,6 +472,10 @@ async def entrypoint(ctx: JobContext) -> None:
         greeting = m["greeting_message"]
         if state.returning and kind == "intake":
             greeting = returning_greeting(state.returning, m["bot_name"], m["hospital_name"])
+        elif kind == "callback" and silence_retry:
+            who = f" {meta['name']}" if meta.get("name") else ""
+            greeting = (f"Namaste{who}! This is {m['bot_name']} from {m['hospital_name']}. We could not hear you on your last call, "
+                        "so I am calling you back. How can I help you today?")
         elif kind == "callback":
             greeting = f"Namaste! You gave a missed call to {m['hospital_name']}, so I am calling you back. " + greeting.split("!", 1)[-1].strip()
         # A repeat caller is welcomed back in the language they spoke last time.
