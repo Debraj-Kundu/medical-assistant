@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
+import { AgentKeyGuard } from '../../common/agent-key.guard';
 import { ConfigurationService } from './configuration.service';
 
 @Controller('v1/configuration')
@@ -7,6 +8,13 @@ export class ConfigurationController {
 
   @Get()
   all() {
+    return this.config.forBrowser();
+  }
+
+  /** The agent's copy, with the provider API keys in full. */
+  @Get('agent')
+  @UseGuards(AgentKeyGuard)
+  forAgent() {
     return this.config.all();
   }
 

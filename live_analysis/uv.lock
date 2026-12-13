@@ -431,6 +431,7 @@ dependencies = [
     { name = "livekit-agents", extra = ["openai", "sarvam", "silero"] },
     { name = "livekit-api" },
     { name = "livekit-plugins-cartesia" },
+    { name = "livekit-plugins-elevenlabs" },
     { name = "livekit-plugins-noise-cancellation" },
 ]
 
@@ -440,6 +441,7 @@ requires-dist = [
     { name = "livekit-agents", extras = ["openai", "sarvam", "silero"], specifier = "~=1.9.0" },
     { name = "livekit-api", specifier = ">=1.0" },
     { name = "livekit-plugins-cartesia", specifier = "~=1.9" },
+    { name = "livekit-plugins-elevenlabs", specifier = "~=1.9" },
     { name = "livekit-plugins-noise-cancellation", specifier = "~=0.2" },
 ]
 
@@ -575,6 +577,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ca/41/fe92bd1e322cef8f34c802b2a3b8bbafc54b0d51a260c1cef163f002d5f9/livekit_plugins_cartesia-1.9.0.tar.gz", hash = "sha256:783281c638e13151fda2082dd2454e347ad928b8c7a98931a847a2c5e75b718c", size = 20209, upload-time = "2026-11-25T18:31:01.909Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bb/03/9df03d0f5d4dd8a89a202d937e4f1fab723d47c256360a4b08c3b03dbbd2/livekit_plugins_cartesia-1.9.0-py3-none-any.whl", hash = "sha256:59da4a69785c1c636162bc37618408db6dbb135e2bdca8bd5b8fa3dbbd83c837", size = 27885, upload-time = "2026-11-25T18:31:00.807Z" },
+]
+
+[[package]]
+name = "livekit-plugins-elevenlabs"
+version = "1.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit-agents", extra = ["codecs"] },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/94/52/501e04ff736f63bb982c5d1021b2391fbff1e61cc496386042ebb7a020e5/livekit_plugins_elevenlabs-1.9.0.tar.gz", hash = "sha256:0f8b439d79aa4ec428ad0eeb67f82b83d8a628360b67303ded0a849e0a3101da", size = 31520, upload-time = "2026-11-25T18:31:15.949Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/c6/467b9b4ef3ef347f9edcd848e0f14e8e05718c97a72193d29510f0dfb56c/livekit_plugins_elevenlabs-1.9.0-py3-none-any.whl", hash = "sha256:125bf0846bedad1c37f67cc2992196b144a422dc50bfb67a44e3db5bfc3255ef", size = 34412, upload-time = "2026-11-25T18:31:14.761Z" },
 ]
 
 [[package]]

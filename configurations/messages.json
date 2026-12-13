@@ -7,5 +7,19 @@
   "unknown_answer_message": "I'm sorry, I don't have that information. I have noted your question and the hospital team will get back to you.",
   "submission_message": "Your request has been noted. The {hospital_name} team will contact you on your mobile number shortly.",
   "closing_message": "Thank you for calling {hospital_name}. Take care, goodbye!",
-  "service_status": "on"
+  "service_status": "on",
+  "stt_order": "sarvam,openai",
+  "tts_order": "cartesia,sarvam,elevenlabs,openai",
+  "cartesia_voices": "{\"en\": \"e6b71342-48f1-4c70-a13a-d197b176ff24\", \"hi\": \"e6b71342-48f1-4c70-a13a-d197b176ff24\", \"bn\": \"d23ab7c3-2d90-4e26-aab9-a06766086ef7\", \"gu\": \"5ef8514d-954b-4f57-a8c8-c211c0dba93a\", \"kn\": \"e8e5fffb-252c-436d-b842-8879b84445b6\", \"ml\": \"b426013c-002b-4e89-8874-8cd20b68373a\", \"mr\": \"07bc462a-c644-49f1-baf7-82d5599131be\", \"pa\": \"991c62ce-631f-48b0-8060-2a0ebecbd15b\", \"ta\": \"fb7d8d97-9730-4165-bd79-36b5ce61b5f2\", \"te\": \"cf061d8b-a752-4865-81a2-57570a6e0565\", \"ur\": \"9626c31c-bec5-4cca-baa8-f8ba9e84c8bc\"}",
+  "sarvam_speaker": "priya",
+  "openai_voice": "shimmer",
+  "elevenlabs_model": "eleven_flash_v2_5",
+  "elevenlabs_voice": "",
+  "sarvam_voices": "{}",
+  "elevenlabs_voices": "{}",
+  "openai_voices": "{}",
+  "sarvam_api_key": "",
+  "cartesia_api_key": "",
+  "elevenlabs_api_key": "",
+  "openai_api_key": ""
 }
