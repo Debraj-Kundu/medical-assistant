@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, label } from '@/lib/api';
-import { Card, Empty, Icon, PageHeader, Pill } from '@/components/ui';
+import { Card, Icon, PageHeader, Pill } from '@/components/ui';
 
 type Overview = {
   partners: string[];
@@ -38,6 +38,18 @@ export default function Passport() {
     }
     load();
   };
+  // One click from the consent list: the same consent check and access log as typing the mobile.
+  const openConsent = async (c: Overview['consents'][number]) => {
+    setRecord(null);
+    setDenied(null);
+    setHospital(c.granted_to);
+    try {
+      setRecord(await api<PatientFile>(`/v1/patients/record/by-consent/${c.id}`));
+    } catch (e) {
+      setDenied((e as ApiError).message);
+    }
+    load();
+  };
   const addConsent = async () => {
     await api('/v1/patients/consent', { method: 'POST', body: JSON.stringify({ ...grant, via: 'staff' }) }).catch((e) => setDenied(e.message));
     setGrant({ mobile: '', hospital: '' });
@@ -50,7 +62,7 @@ export default function Passport() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Care" title="Patient Passport"
           description="A patient’s Veda file follows them to partner hospitals and second opinions, only after they agree on the call. Every look-up is written down." />
 
@@ -70,7 +82,7 @@ export default function Passport() {
           ))}
         </ol>
 
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <Card title="Partner hospital view" action={<Pill tone="info">Try a mobile with and without consent</Pill>}>
             <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
               <select value={hospital} onChange={(e) => setHospital(e.target.value)} aria-label="Viewing as">
@@ -115,7 +127,28 @@ export default function Passport() {
                 ))}
               </div>
             ) : !denied && (
-              <div className="mt-5"><Empty icon={<Icon name="file" />} title="No file open">Pick a partner hospital and type a patient’s mobile.</Empty></div>
+              <div className="mt-5 rounded-2xl border border-dashed border-border p-5">
+                <p className="flex items-center gap-2 text-sm font-semibold"><Icon name="file" className="h-4 w-4 text-primary" /> Open a shared file</p>
+                <p className="mt-1 text-sm text-muted-foreground">Type a mobile above, or open one of these as the partner hospital would see it.</p>
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {data?.consents.map((c) => (
+                    <li key={c.id}>
+                      <button onClick={() => openConsent(c)}
+                        className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition hover:border-primary hover:bg-muted/50 ${c.revoked_at ? 'border-destructive/25' : 'border-border bg-white'}`}>
+                        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${c.revoked_at ? 'bg-destructive/10 text-destructive' : 'bg-accent/60 text-forest'}`}>
+                          {(c.patient ?? '?').split(' ').map((w) => w[0]).slice(0, 2).join('')}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{c.patient ?? 'Patient'}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{c.revoked_at ? 'Consent withdrawn: see the refusal' : `as ${c.granted_to}`}</span>
+                        </span>
+                        <Icon name={c.revoked_at ? 'lock' : 'arrow'} className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!data?.consents.length && <p className="mt-2 text-sm text-muted-foreground">No consents yet. Record one on the right, or a patient gives it by voice on a call.</p>}
+              </div>
             )}
           </Card>
 

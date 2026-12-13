@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { analytics } from './analytics';
+import { analytics, period } from './analytics';
 import { PrismaService } from '../../prisma/prisma.service';
 
 const STOP = new Set(['the', 'a', 'an', 'is', 'are', 'do', 'does', 'you', 'your', 'i', 'my', 'of', 'for', 'to', 'in', 'at', 'on', 'can', 'what', 'how', 'there', 'and', 'or', 'it', 'have', 'has', 'any', 'be']);
@@ -54,25 +54,28 @@ export class InsightsService {
     return { ok: true };
   }
 
-  analytics(range: string) {
-    return analytics(this.prisma, range);
+  analytics(range: string, from?: string, to?: string) {
+    return analytics(this.prisma, range, from, to);
   }
 
-  async insights() {
-    const [calls, kb, followups] = await Promise.all([
+  /** Knowledge gaps cover every call; the metrics cover the chosen period when one is given (Teach Veda asks without one). */
+  async insights(range?: string, from?: string, to?: string) {
+    const win = range ? period(range, from, to) : null;
+    const [allCalls, kb, followups] = await Promise.all([
       this.prisma.call.findMany({
         where: { kind: { in: ['intake', 'callback'] } },
         select: { id: true, created_at: true, duration: true, language: true, is_urgent: true, is_transferred: true, analysis_status: true, unanswered_questions: true, ai_patient_details: true, patient_details: true },
         orderBy: { created_at: 'desc' }, take: 2000,
       }),
       this.prisma.kb_entry.findMany(),
-      this.prisma.followup.groupBy({ by: ['status', 'needs_attention'], _count: true }),
+      this.prisma.followup.groupBy({ by: ['status', 'needs_attention'], _count: true, where: win ? { created_at: { gte: win.since, lt: win.until } } : {} }),
     ]);
+    const calls = win ? allCalls.filter((c) => c.created_at >= win.since && c.created_at < win.until) : allCalls;
 
     // Knowledge gaps: unanswered questions grouped by meaning (word overlap), most asked first.
     const known = kb.map((k) => words(k.question));
     const groups: { question: string; count: number; last_asked: Date; w: Set<string>; answered: boolean }[] = [];
-    for (const c of calls) {
+    for (const c of allCalls) {
       const names = [c.patient_details, c.ai_patient_details].map((p) => String((p as Record<string, unknown> | null)?.full_name ?? '').toLowerCase()).filter(Boolean);
       for (const q of (Array.isArray(c.unanswered_questions) ? c.unanswered_questions : []) as string[]) {
         if (typeof q !== 'string' || !q.trim() || isPersonal(q, names)) continue;
@@ -122,13 +125,13 @@ export class InsightsController {
   constructor(private readonly insights: InsightsService) {}
 
   @Get('insights')
-  get() {
-    return this.insights.insights();
+  get(@Query('range') range?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.insights.insights(range, from, to);
   }
 
   @Get('insights/analytics')
-  analytics(@Query('range') range = '30d') {
-    return this.insights.analytics(range);
+  analytics(@Query('range') range = '30d', @Query('from') from?: string, @Query('to') to?: string) {
+    return this.insights.analytics(range, from, to);
   }
 
   @Get('knowledge')

@@ -31,6 +31,13 @@ export type Row = {
   section: Section;
   missing: string[];
   created_at: string;
+  gender: string | null;
+  age: number | null;
+  channel: 'phone' | 'web';
+  repeat: boolean;
+  edited: boolean;
+  transferred: boolean;
+  department: string | null;
 };
 
 export type Section = 'inbox' | 'submitted' | 'transferred' | 'disconnected';

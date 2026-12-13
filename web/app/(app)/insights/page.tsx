@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Card, Icon, PageHeader, Stat } from '@/components/ui';
-import Analytics, { OverviewMore, RangePicker, Range, Tab } from '@/components/Analytics';
+import Analytics, { OverviewMore, Period, periodQuery, RangePicker, Tab, todayPeriod } from '@/components/Analytics';
 
 const TABS: { id: Tab | 'overview'; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'operations', label: 'Operations' }, { id: 'patients', label: 'Patients' },
@@ -23,15 +23,16 @@ export default function InsightsPage() {
   const [data, setData] = useState<Insights | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('overview');
-  const [range, setRange] = useState<Range>('30d');
+  const [period, setPeriod] = useState<Period>(todayPeriod);
+  const q = periodQuery(period);
 
   const load = useCallback(async () => {
     try {
-      setData(await api<Insights>('/v1/insights'));
+      setData(await api<Insights>(`/v1/insights?${q}`));
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [q]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
@@ -44,10 +45,10 @@ export default function InsightsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Hospital" title="Insights"
           description="Who is calling, when, about what, and where each call ended."
-          actions={<RangePicker value={range} onChange={setRange} />} />
+          actions={<RangePicker value={period} onChange={setPeriod} />} />
         <nav className="mt-5 flex flex-wrap gap-1 rounded-full bg-muted p-1 text-sm font-semibold sm:w-fit" aria-label="Insights sections">
           {TABS.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
@@ -56,7 +57,7 @@ export default function InsightsPage() {
             </button>
           ))}
         </nav>
-        {tab !== 'overview' && <Analytics tab={tab} range={range} />}
+        {tab !== 'overview' && <Analytics tab={tab} period={period} />}
         {error && <p className="mt-6 rounded-2xl bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
         {tab === 'overview' && m && (
           <>
@@ -66,7 +67,7 @@ export default function InsightsPage() {
               <Stat label="Calls handled" value={m.calls} hint={`avg ${Math.floor(m.avg_call_seconds / 60)}m ${m.avg_call_seconds % 60}s each`} />
               <Stat tone={m.urgent_caught ? 'danger' : undefined} label="Emergencies caught" value={m.urgent_caught} hint="told to call 108 / 112" />
             </div>
-            <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_1fr_1.3fr]">
+            <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
               <Stat label="Cost per minute" value={m.cost_per_min_inr === null ? '—' : `₹${m.cost_per_min_inr}`} hint={m.cost_per_call_inr === null ? 'set COST_PER_MINUTE_INR' : `≈ ₹${m.cost_per_call_inr} per call · ${m.ai_minutes} call minutes`} />
               <Stat label="Follow-ups done" value={m.followups_done} hint={`${m.followups_need_attention} need attention`} />
               <Card title="Languages callers used">
@@ -82,7 +83,7 @@ export default function InsightsPage() {
                 </ul>
               </Card>
             </div>
-            <OverviewMore range={range} Icon={Icon} />
+            <OverviewMore period={period} Icon={Icon} />
           </>
         )}
 

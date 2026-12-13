@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toWav16k } from '@/components/Dictate';
 import { api, timeAgo } from '@/lib/api';
 import { Card, Empty, Icon, PageHeader, Pill } from '@/components/ui';
+import { DateFilter, dateApplied, TODAY, DateRange, distinct, FilterBar, FilterSelect, inRange } from '@/components/Filters';
 
 type Registered = { enquiry_id: string; name: string | null; reason: string };
 type Note = { id: string; enquiry_id: string | null; patient_name: string | null; author: string; text: string; engine: string | null; created_at: string };
@@ -58,6 +59,18 @@ export default function VoiceNotes() {
     }
   };
 
+  // Saved-notes filters: date, patient, who wrote it, and words in the note.
+  const [nq, setNq] = useState('');
+  const [nDate, setNDate] = useState<DateRange>(TODAY);
+  const [nPatient, setNPatient] = useState('');
+  const [nAuthor, setNAuthor] = useState('');
+  const shownNotes = notes.filter((n) =>
+    inRange(n.created_at, nDate) &&
+    (!nPatient || (n.patient_name || 'General note') === nPatient) &&
+    (!nAuthor || n.author === nAuthor) &&
+    (!nq.trim() || n.text.toLowerCase().includes(nq.trim().toLowerCase())));
+  const nActive = [dateApplied(nDate), nPatient, nAuthor].filter(Boolean).length;
+
   const save = async () => {
     setError(null);
     try {
@@ -72,11 +85,11 @@ export default function VoiceNotes() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1100px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Care" title="Voice notes"
           description="Speak a note instead of typing it: after a consultation, a ward round or a phone call. Wispr Flow turns speech into clean, punctuated text in seconds; you check it and save it to the patient." />
 
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_340px]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card title="New note">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm">
@@ -119,8 +132,16 @@ export default function VoiceNotes() {
         </div>
 
         <h2 className="mt-10 text-lg font-semibold">Saved notes</h2>
+        <div className="mt-4 space-y-2">
+          <input className="!w-full max-w-sm" placeholder="Search words in a note" value={nq} onChange={(e) => setNq(e.target.value)} maxLength={60} />
+          <FilterBar active={nActive} onClear={() => { setNDate(TODAY); setNPatient(''); setNAuthor(''); }} shown={shownNotes.length} total={notes.length}>
+            <DateFilter value={nDate} onChange={setNDate} />
+            <FilterSelect label="Patient" value={nPatient} onChange={setNPatient} options={distinct(notes.map((n) => n.patient_name || 'General note'))} />
+            <FilterSelect label="Written by" value={nAuthor} onChange={setNAuthor} options={distinct(notes.map((n) => n.author))} />
+          </FilterBar>
+        </div>
         <div className="mt-4 space-y-3">
-          {notes.map((n) => (
+          {shownNotes.map((n) => (
             <div key={n.id} className="rounded-2xl border border-border bg-white p-5">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <PatientLink enquiryId={n.enquiry_id} className="font-semibold">{n.patient_name || 'General note'}</PatientLink>
@@ -131,6 +152,7 @@ export default function VoiceNotes() {
             </div>
           ))}
         </div>
+        {notes.length > 0 && !shownNotes.length && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No notes match these filters.</p>}
         {!notes.length && <Empty icon={<Icon name="note" />} title="No notes yet">Press the microphone and speak your first note.</Empty>}
       </div>
     </div>

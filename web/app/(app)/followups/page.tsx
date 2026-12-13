@@ -2,6 +2,7 @@
 
 import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useState } from 'react';
+import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
 import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
@@ -15,14 +16,15 @@ type Registered = {
 };
 
 export default function Followups() {
-  const [rows, setRows] = useState<Followup[]>([]);
+  const [all, setAll] = useState<Followup[]>([]);
+  const { shown: rows, bar: filterBar, filtered } = useOutreachFilters(all);
   const [patients, setPatients] = useState<Registered[]>([]);
   const [q, setQ] = useState('');
   const [join, setJoin] = useState<Join | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind !== 'notice'))).catch(() => {}), []);
+  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind !== 'notice'))).catch(() => {}), []);
   useEffect(() => {
     api<Registered[]>('/v1/followups/patients').then(setPatients).catch(() => {});
   }, [rows.length]);
@@ -54,9 +56,10 @@ export default function Followups() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Front desk" title="Follow-up calls"
           description="Veda phones patients after their visit: how they feel, whether they take their medicines, and any warning signs. Anyone worse, or not answering after 3 tries, is flagged for the team." />
+        <div className="mt-6">{filterBar}</div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Need attention" value={attention.length} hint="worse or not reached" tone={attention.length ? 'danger' : undefined} />
@@ -65,7 +68,7 @@ export default function Followups() {
           <Stat label="Completed" value={by((f) => f.status === 'completed')} hint={`${rows.length} in total`} />
         </div>
 
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_400px]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
           <Card title="Start a follow-up" action={<span className="text-xs text-muted-foreground">Patients who booked through Veda</span>}>
             <input placeholder="Search by name or visit" value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} />
             <ul className="mt-3 max-h-[340px] divide-y divide-border overflow-y-auto">
@@ -115,7 +118,7 @@ export default function Followups() {
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {rest.map((f) => <FollowupCard key={f.id} f={f} />)}
         </div>
-        {!rows.length && <Empty icon={<Icon name="phone" />} title="No follow-ups yet">Pick a patient above and press Call.</Empty>}
+        {!rows.length && (filtered && all.length ? <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p> : <Empty icon={<Icon name="phone" />} title="No follow-ups yet">Pick a patient above and press Call.</Empty>)}
       </div>
     </div>
   );

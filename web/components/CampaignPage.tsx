@@ -2,6 +2,7 @@
 
 import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, label, timeAgo } from '@/lib/api';
 import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
@@ -24,7 +25,8 @@ const STATUS: Record<string, Tone> = { scheduled: 'neutral', calling: 'lime', co
 /** One outreach screen: pick registered patients, fill in what to say, Veda calls each one in their language. */
 export default function CampaignPage({ c }: { c: Campaign }) {
   const [patients, setPatients] = useState<Registered[]>([]);
-  const [rows, setRows] = useState<Followup[]>([]);
+  const [all, setAll] = useState<Followup[]>([]);
+  const { shown: rows, bar: filterBar, filtered } = useOutreachFilters(all);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [d, setD] = useState<Record<string, string>>({});
@@ -33,7 +35,7 @@ export default function CampaignPage({ c }: { c: Campaign }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    () => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice' && f.notice?.campaign === c.id))).catch(() => {}),
+    () => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && f.notice?.campaign === c.id))).catch(() => {}),
     [c.id],
   );
   useEffect(() => {
@@ -74,8 +76,9 @@ export default function CampaignPage({ c }: { c: Campaign }) {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Outreach" title={c.title} description={c.description} />
+        <div className="mt-6">{filterBar}</div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Called" value={rows.length} hint="in total" />
@@ -84,7 +87,7 @@ export default function CampaignPage({ c }: { c: Campaign }) {
           <Stat label="In progress" value={going} hint="calling or queued" />
         </div>
 
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_420px]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <Card title={`Who to call${picked.size ? ` · ${picked.size} picked` : ''}`}
             action={<button className="text-xs font-semibold text-primary" onClick={() => setPicked(picked.size ? new Set() : new Set(shown.filter((p) => p.phone_last4).map((p) => p.enquiry_id)))}>{picked.size ? 'Clear' : 'Pick all'}</button>}>
             <input placeholder="Search by name or visit" value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} />
@@ -157,7 +160,7 @@ export default function CampaignPage({ c }: { c: Campaign }) {
             </div>
           ))}
         </div>
-        {!rows.length && <Empty icon={<Icon name="phone" />} title="No calls yet">Pick patients above and press Call.</Empty>}
+        {!rows.length && (filtered && all.length ? <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p> : <Empty icon={<Icon name="phone" />} title="No calls yet">Pick patients above and press Call.</Empty>)}
       </div>
     </div>
   );

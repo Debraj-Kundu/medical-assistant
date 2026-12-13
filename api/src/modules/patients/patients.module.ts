@@ -117,6 +117,13 @@ export class PatientsService {
     };
   }
 
+  /** Open a file from the consent list: same consent check and access log as typing the mobile. */
+  async recordByConsent(id: string) {
+    const c = await this.prisma.consent.findUnique({ where: { id }, include: { patient: true } });
+    if (!c) throw new BadRequestException('consent not found');
+    return { hospital: c.granted_to, ...(await this.record(c.patient.mobile, c.granted_to)) };
+  }
+
   async overview() {
     const [consents, logs] = await Promise.all([
       this.prisma.consent.findMany({ orderBy: { granted_at: 'desc' }, take: 50, include: { patient: true } }),
@@ -159,6 +166,11 @@ export class PatientsController {
   @Get('record')
   record(@Query('mobile') mobile: string, @Query('hospital') hospital: string) {
     return this.patients.record(mobile, hospital);
+  }
+
+  @Get('record/by-consent/:id')
+  recordByConsent(@Param('id', ParseUUIDPipe) id: string) {
+    return this.patients.recordByConsent(id);
   }
 
   @Get('overview')

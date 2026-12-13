@@ -51,7 +51,7 @@ export default function Live() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Front desk" title="Live calls"
           description="Every call as it happens. The enquiry fills itself in while the caller is still talking, and a red flag shows the moment it is heard."
           actions={<TalkButton label="Start a test call" className="btn" />} />
@@ -87,7 +87,7 @@ export default function Live() {
           <span className="text-sm text-muted-foreground">{recent.length} latest</span>
           <Link href="/enquiries" className="ml-auto text-sm font-semibold text-primary hover:underline">All enquiries →</Link>
         </div>
-        <div className="mt-4 grid gap-5 lg:grid-cols-[1fr_420px]">
+        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <ul className="overflow-hidden rounded-2xl border border-border bg-white">
             {recent.map((r) => (
               <li key={r.call_id} className="border-b border-border last:border-0">

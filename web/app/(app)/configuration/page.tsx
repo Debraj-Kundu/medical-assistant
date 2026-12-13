@@ -32,7 +32,7 @@ export default function Configuration() {
   };
 
   return (
-    <div className="h-full overflow-y-auto"><div className="mx-auto max-w-3xl p-8">
+    <div className="h-full overflow-y-auto"><div className="max-w-3xl p-6">
       <PageHeader eyebrow="Settings" title="Configuration"
         description={<>What Veda says on every call. <code className="rounded bg-muted px-1">{'{bot_name}'}</code> and <code className="rounded bg-muted px-1">{'{hospital_name}'}</code> are filled in for you.</>} />
       <nav className="mt-6 flex w-fit gap-1 rounded-full bg-muted p-1 text-sm">

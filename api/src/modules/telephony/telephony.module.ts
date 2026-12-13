@@ -1,8 +1,10 @@
-import { Body, Controller, ForbiddenException, Header, HttpCode, Logger, Module, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Header, HttpCode, Logger, Module, Post, Query, UseGuards } from '@nestjs/common';
+import { AgentKeyGuard } from '../../common/agent-key.guard';
 import { dispatchAgent, phoneEnabled, toE164 } from '../../common/livekit';
 
 const HANG_UP = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup reason="rejected"/></Response>';
 const recent = new Map<string, number>();
+const silentRecent = new Map<string, number>();
 
 /**
  * "Missed call" line: Plivo's answer URL for the missed-call number. We reject the call (so the patient pays nothing)
@@ -28,6 +30,28 @@ export class TelephonyController {
         .catch((e) => this.log.warn(`call-back dispatch failed: ${e.message}`));
     }, Number(process.env.CALLBACK_DELAY_MS || 4000));
     return HANG_UP;
+  }
+
+  /**
+   * The agent could not hear the caller after three check-ins: ring them straight back once.
+   * At most one such call-back per number in 10 minutes, so a dead line never loops.
+   */
+  @UseGuards(AgentKeyGuard)
+  @Post('silence-callback')
+  @HttpCode(200)
+  silenceCallback(@Body() body: { phone?: string; name?: string | null; language?: string | null }) {
+    const phone = toE164(String(body?.phone ?? ''));
+    if (!phone || !phoneEnabled()) return { ok: false, reason: 'phone calls not set up' };
+    const now = Date.now();
+    if (now - (silentRecent.get(phone) ?? 0) < 600_000) return { ok: false, reason: 'already called back' };
+    silentRecent.set(phone, now);
+    const name = typeof body.name === 'string' ? body.name.slice(0, 80) : null;
+    const language = typeof body.language === 'string' ? body.language.slice(0, 8) : null;
+    setTimeout(() => {
+      dispatchAgent('callback', { mode: 'callback', channel: 'phone', phone, reason: 'silence', name, language })
+        .catch((e) => this.log.warn(`silence call-back dispatch failed: ${e.message}`));
+    }, Number(process.env.CALLBACK_DELAY_MS || 4000));
+    return { ok: true };
   }
 }
 

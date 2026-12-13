@@ -2,6 +2,7 @@
 
 import PatientLink from '@/components/PatientLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOutreachFilters } from '@/components/OutreachFilters';
 import RoomCall from '@/components/RoomCall';
 import { api, Followup, Join, timeAgo } from '@/lib/api';
 import { Card, Empty, Icon, PageHeader, Pill, Stat, Tone } from '@/components/ui';
@@ -38,7 +39,8 @@ function preview(k: Kind, doctor: string, dept: string, late: number, time: stri
 }
 
 export default function ScheduleUpdates() {
-  const [rows, setRows] = useState<Followup[]>([]);
+  const [all, setAll] = useState<Followup[]>([]);
+  const { shown: rows, bar: filterBar, filtered } = useOutreachFilters(all, { notice: true });
   const [kind, setKind] = useState<Kind>('late');
   const [doctor, setDoctor] = useState('');
   const [dept, setDept] = useState('');
@@ -50,7 +52,7 @@ export default function ScheduleUpdates() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setRows(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}), []);
+  const load = useCallback(() => api<Followup[]>('/v1/followups').then((r) => setAll(r.filter((f) => f.kind === 'notice' && !f.notice?.campaign))).catch(() => {}), []);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
@@ -101,12 +103,13 @@ export default function ScheduleUpdates() {
 
   return (
     <div className="h-full overflow-y-auto">
-    <div className="mx-auto max-w-6xl space-y-6 p-8">
+    <div className="space-y-6 p-6">
       <PageHeader
         eyebrow="Front desk"
         title="Schedule updates"
         description="Doctor running late, not available, or timing changed? Veda calls every booked patient in their own language, before they leave home, and notes who will come, who wants a new date and who cancels."
       />
+      {filterBar}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Patients told" value={reached} hint="heard the update" tone="forest" />
@@ -115,7 +118,7 @@ export default function ScheduleUpdates() {
         <Stat label="Not reached" value={count((f) => f.status === 'no_answer' || f.status === 'failed')} hint="after 3 tries" tone="danger" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Card title="New schedule update">
           <div className="space-y-5">
             <div>
@@ -215,7 +218,8 @@ export default function ScheduleUpdates() {
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">Sent updates</h2>
-        {!batches.length && <Empty icon={<Icon name="clock" className="h-5 w-5" />} title="No schedule updates yet">When a doctor or service is late or away, send one update and Veda calls every patient.</Empty>}
+        {!batches.length && filtered && all.length > 0 && <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No calls match these filters.</p>}
+        {!batches.length && !(filtered && all.length > 0) && <Empty icon={<Icon name="clock" className="h-5 w-5" />} title="No schedule updates yet">When a doctor or service is late or away, send one update and Veda calls every patient.</Empty>}
         {batches.map((b) => {
           const n = b[0].notice;
           const done = b.filter((f) => f.outcome).length;

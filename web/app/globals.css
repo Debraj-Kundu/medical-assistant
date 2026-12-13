@@ -85,6 +85,22 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 18%, transparent);
 }
 input:user-invalid, textarea:user-invalid { border-color: var(--destructive); }
+
+/* Filter dropdowns and dates: solid white, a clear border and a light shadow so they never blend into the page.
+   Once a filter is applied it turns sage with a dark border, so applied filters stand out. */
+select.filter-control, input.filter-control {
+  width: auto; min-width: 9rem; background-color: #fff; border: 1px solid #a9b8a2; border-radius: 999px;
+  padding: .45rem .9rem; font-size: .8125rem; font-weight: 500; color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(15 31 16 / .08); cursor: pointer;
+}
+select.filter-control {
+  appearance: none; padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231e4d2b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .75rem center;
+}
+select.filter-control:hover, input.filter-control:hover { border-color: var(--primary); }
+.filter-control.filter-active { background-color: var(--muted); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+select.filter-control option { background: #fff; color: var(--foreground); font-weight: 400; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* Buttons: one pair, they step on hover and press on click. */

@@ -27,7 +27,7 @@ export default function Interpreter() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex min-h-full max-w-[1100px] flex-col p-8">
+      <div className="flex min-h-full flex-col p-6">
         <PageHeader eyebrow="Care" title="Doctor–patient interpreter"
           description="The doctor and the patient each speak their own language. Veda says it again in the other’s. Medicine names, doses and numbers are kept exactly as said." />
         {!join ? (

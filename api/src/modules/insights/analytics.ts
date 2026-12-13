@@ -5,7 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
  * Everything is computed from calls, enquiries and follow-ups in the chosen range, in India time (IST).
  */
 type Json = Record<string, any>;
-export type Range = '24h' | '7d' | '30d' | '12m';
+export type Range = '24h' | '7d' | '30d' | '12m' | 'custom';
 
 const IST = 330 * 60_000;
 const DAY = 86_400_000;
@@ -41,7 +41,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a * 100) / b) : 0);
 const nice = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 /** Time buckets for the range, aligned to IST bands, days or months, oldest first. */
-function buckets(range: Range, now = new Date()) {
+function buckets(range: Exclude<Range, 'custom'>, now = new Date()) {
   const out: { label: string; start: number; end: number }[] = [];
   const n = ist(now);
   if (range === '24h') {
@@ -68,7 +68,43 @@ function buckets(range: Range, now = new Date()) {
   return out;
 }
 
-function ageOf(dob: unknown, at: Date) {
+/** Buckets for a custom IST date range (YYYY-MM-DD, both days included): 4-hour bands for one day, days up to 62, else months. */
+function customBuckets(from: string, to: string) {
+  const day = (s: string) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const a = day(from), b = day(to);
+  const out: { label: string; start: number; end: number }[] = [];
+  const days = (b - a) / DAY + 1;
+  if (days === 1) {
+    for (let i = 0; i < 6; i++) out.push({ label: `${BANDS[i]} h`, start: a + i * 4 * 3_600_000 - IST, end: a + (i + 1) * 4 * 3_600_000 - IST });
+  } else if (days <= 62) {
+    for (let s = a; s <= b; s += DAY) { const d = new Date(s); out.push({ label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`, start: s - IST, end: s + DAY - IST }); }
+  } else {
+    const f = new Date(a), years = new Date(a).getUTCFullYear() !== new Date(b).getUTCFullYear();
+    for (let m = 0; ; m++) {
+      const s = Math.max(a, Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + m, 1));
+      if (s > b) break;
+      const e = Math.min(b + DAY, Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + m + 1, 1));
+      const d = new Date(s);
+      out.push({ label: `${MONTHS[d.getUTCMonth()]}${years ? ` ${String(d.getUTCFullYear()).slice(2)}` : ''}`, start: s - IST, end: e - IST });
+    }
+  }
+  return out;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** The chosen period: a preset, or a custom from-to (both days included, at most 366 days). Bad input falls back to 30 days. */
+export function period(rangeIn?: string, from?: string, to?: string) {
+  if (rangeIn === 'custom' && from && to && DATE.test(from) && DATE.test(to) && from <= to
+    && !isNaN(Date.parse(from)) && !isNaN(Date.parse(to)) && (Date.parse(to) - Date.parse(from)) / DAY <= 366) {
+    const B = customBuckets(from, to);
+    return { range: 'custom' as Range, from, to, B, since: new Date(B[0].start), until: new Date(B[B.length - 1].end) };
+  }
+  const range: Range = (['24h', '7d', '30d', '12m'] as const).includes(rangeIn as never) ? (rangeIn as Range) : '30d';
+  const B = buckets(range as Exclude<Range, 'custom'>);
+  return { range, from: null, to: null, B, since: new Date(B[0].start), until: new Date(B[B.length - 1].end) };
+}
+
+export function ageOf(dob: unknown, at: Date) {
   const d = typeof dob === 'string' ? new Date(dob) : null;
   if (!d || isNaN(d.getTime())) return null;
   const a = (at.getTime() - d.getTime()) / (365.25 * DAY);
@@ -77,15 +113,13 @@ function ageOf(dob: unknown, at: Date) {
 const ageBand = (a: number) => AGE[Math.min(8, a === 0 ? 0 : Math.floor((a - 1) / 10))];
 const mask = (p: string) => (p.length > 4 ? `••••${p.slice(-4)}` : p);
 
-export async function analytics(prisma: PrismaService, rangeIn: string) {
-  const range: Range = (['24h', '7d', '30d', '12m'] as const).includes(rangeIn as Range) ? (rangeIn as Range) : '30d';
-  const B = buckets(range);
-  const since = new Date(B[0].start);
+export async function analytics(prisma: PrismaService, rangeIn: string, fromIn?: string, toIn?: string) {
+  const { range, from, to, B, since, until } = period(rangeIn, fromIn, toIn);
   const at = (t: Date) => B.findIndex((b) => t.getTime() >= b.start && t.getTime() < b.end);
 
   const [calls, followups] = await Promise.all([
-    prisma.call.findMany({ where: { created_at: { gte: since } }, include: { enquiries: true }, orderBy: { created_at: 'asc' } }),
-    prisma.followup.findMany({ where: { created_at: { gte: since } } }),
+    prisma.call.findMany({ where: { created_at: { gte: since, lt: until } }, include: { enquiries: true }, orderBy: { created_at: 'asc' } }),
+    prisma.followup.findMany({ where: { created_at: { gte: since, lt: until } } }),
   ]);
   const inbound = calls.filter((c) => c.kind === 'intake' || c.kind === 'callback');
   const outbound = calls.filter((c) => c.kind === 'followup');
@@ -211,6 +245,8 @@ export async function analytics(prisma: PrismaService, rangeIn: string) {
 
   return {
     range,
+    from,
+    to,
     refreshed_at: new Date(),
     buckets: B.map((b) => b.label),
     operations: {
