@@ -149,6 +149,7 @@ function applyEnvelope(state: RoomTelemetry, envelope: TelemetryEnvelope): RoomT
 
 export function useObservers() {
   const [summaries, setSummaries] = useState<RoomSummary[]>([]);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<RoomMap>({});
   const summariesRef = useRef<RoomSummary[]>([]);
   const telemetryRef = useRef<RoomMap>({});
@@ -211,9 +212,11 @@ export function useObservers() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Rooms unavailable');
       const next = (body.rooms ?? []) as RoomSummary[];
+      setRoomsError(body.telemetryError ?? null);
       summariesRef.current = next;
       setSummaries(next);
-    } catch {
+    } catch (error) {
+      setRoomsError(error instanceof Error ? error.message : 'Rooms unavailable');
       summariesRef.current = [];
       setSummaries([]);
     }
@@ -232,5 +235,5 @@ export function useObservers() {
     };
   }, [pollTelemetry, refresh]);
 
-  return { summaries, telemetry, refresh };
+  return { summaries, telemetry, refresh, roomsError };
 }

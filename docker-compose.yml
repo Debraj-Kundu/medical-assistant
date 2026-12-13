@@ -47,7 +47,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: "4000"
       <<: *livekit
-      LIVEKIT_AGENT_NAME: veda
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-veda}
       WISPR_API_KEY: ${WISPR_API_KEY:-}
       PLIVO_WEBHOOK_KEY: ${PLIVO_WEBHOOK_KEY:-}
       PARTNER_HOSPITALS: ${PARTNER_HOSPITALS:-}
@@ -71,7 +71,7 @@ services:
         NEXT_PUBLIC_DEMO_PHONE: ${NEXT_PUBLIC_DEMO_PHONE:-}
     environment:
       <<: *livekit
-      LIVEKIT_AGENT_NAME: veda
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-veda}
     ports:
       - "3000:3000"
     depends_on:
@@ -89,7 +89,7 @@ services:
       SUPABASE_S3_ACCESS_KEY_ID: ${SUPABASE_S3_ACCESS_KEY_ID:-}
       SUPABASE_S3_SECRET_ACCESS_KEY: ${SUPABASE_S3_SECRET_ACCESS_KEY:-}
       SUPABASE_RECORDINGS_BUCKET: ${SUPABASE_RECORDINGS_BUCKET:-}
-      LIVEKIT_AGENT_NAME: veda
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-veda}
       API_URL: http://api:4000
       TELEMETRY_URL: http://api:4000
       TELEMETRY_SHARED_SECRET: ${TELEMETRY_SHARED_SECRET:-veda-local-telemetry}

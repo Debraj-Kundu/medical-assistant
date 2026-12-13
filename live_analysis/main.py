@@ -226,17 +226,46 @@ else:
 
 @server.rtc_session(agent_name=AGENT_NAME)
 async def entrypoint(ctx: JobContext) -> None:
+    ctx.log_context_fields = {"room_name": ctx.room.name}
+    log.info("agent job entrypoint started")
     meta = json.loads(ctx.job.metadata or "{}")
     kind = meta.get("mode", "intake")
     await ctx.connect()
+    log.info("agent connected to room")
+    started = datetime.now(timezone.utc)
+    telemetry = TelemetryPublisher(
+        ctx.room,
+        ctx.room.name,
+        None,
+        None,
+        started.timestamp(),
+        TELEMETRY_URL,
+        TELEMETRY_SHARED_SECRET,
+    )
+    telemetry.emit("job_started", {"phase": "room_connected", "room": ctx.room.name})
+
+    setup_finalized = False
+
+    async def close_incomplete_setup() -> None:
+        if setup_finalized or telemetry.closed:
+            return
+        telemetry.emit("session_ended", {"reason": "setup_failed", "llm_cost": telemetry.llm_cost_summary()})
+        await telemetry.close()
+
+    ctx.add_shutdown_callback(close_incomplete_setup)
     # Deliver any call saved while the API was down. Keep a reference so the task is not garbage-collected.
     _background.add(t := asyncio.create_task(spool.flush(_send_spooled)))
     t.add_done_callback(_background.discard)
-    started = datetime.now(timezone.utc)
     today = datetime.now(IST).strftime("%A, %d %B %Y")
-    messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())
+    try:
+        messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())
+    except Exception as error:
+        telemetry.emit("error", {"error": str(error), "source": "agent_setup"})
+        await telemetry.close()
+        raise
     state = CallState(messages=messages, knowledge_base=kb, today=today, room=ctx.room.name, kind=kind,
                       followup=meta.get("followup") or {})
+    telemetry.attach(state=state)
 
     # Outbound legs (missed-call callback, follow-up) dial the patient first; browser tests skip dialling.
     phone = meta.get("phone")
@@ -352,15 +381,7 @@ async def entrypoint(ctx: JobContext) -> None:
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
         turn_handling={"turn_detection": inference.TurnDetector(version="v1", local_fallback=False)},
     )
-    telemetry = TelemetryPublisher(
-        ctx.room,
-        ctx.room.name,
-        state,
-        session,
-        started.timestamp(),
-        TELEMETRY_URL,
-        TELEMETRY_SHARED_SECRET,
-    )
+    telemetry.attach(session=session)
 
     @session.on("tool_execution_updated")
     def on_tool_execution(event) -> None:
@@ -579,6 +600,7 @@ async def entrypoint(ctx: JobContext) -> None:
             log.warning("delete room failed: %s", e)
 
     ctx.add_shutdown_callback(on_shutdown)
+    setup_finalized = True
     session.on("close", lambda _ev: ctx.shutdown())
 
     m = state.messages

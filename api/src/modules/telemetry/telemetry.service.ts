@@ -93,14 +93,15 @@ export class TelemetryService {
   async listRooms(limit = 100): Promise<TelemetryRoomSummary[]> {
     if (this.redisReady && this.redis) {
       try {
-        const names = await this.redis.zRange(this.roomIndexKey(), 0, -1, { REV: true, LIMIT: { offset: 0, count: limit } });
+        // Redis supports LIMIT with score/lex ranges, not with a rank range.
+        // Read newest-first and apply the small dashboard limit in memory.
+        const names = (await this.redis.zRange(this.roomIndexKey(), 0, -1, { REV: true })).slice(0, limit);
         const metadata = await this.redis.mGet(names.map((name) => this.metaKey(name)));
         return metadata
           .map((value) => value ? JSON.parse(value) as TelemetryRoomSummary : null)
           .filter((value): value is TelemetryRoomSummary => Boolean(value))
           .map((value) => ({ ...value, status: this.currentRoomStatus(value) }));
       } catch (error) {
-        this.redisReady = false;
         this.logger.warn(`telemetry room index read failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
