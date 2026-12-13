@@ -278,13 +278,14 @@ def returning_greeting(r: dict, bot: str, hospital: str) -> str:
     self_call = p.get("is_self") is not False
     name = f" {p['full_name'].split()[0]}" if self_call and p.get("full_name") else ""
     nth = ORDINAL.get(r.get("calls_this_week", 1) + 1, "another")
-    issue = r.get("issue")
+    issue = (r.get("issue") or "").split(",")[0].strip() or None  # "your severe back pain, stiffness, ..." -> "your severe back pain"
     # issue is a ready phrase from the API: "your knee pain", "the staff nurse job".
     if issue and not self_call and p.get("full_name") and issue.startswith("your "):
         issue = f"{p['full_name'].split()[0]}'s {issue[5:]}"
     about = f"about {issue} again" if issue else "about the same thing as last time"
     return (f"Namaste{name}! Good to hear from you again, this is {bot} from {hospital}. "
-            f"This is your {nth} call this week. Are you calling {about}, or is it something else?")
+            f"{f'This is your {nth} call this week. ' if nth != 'another' else 'You have called a few times this week. '}"
+            f"Are you calling {about}, or is it something else?")
 
 
 def returning_tools(state: "CallState") -> list:
