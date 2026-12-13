@@ -22,8 +22,13 @@ from agents import (CAMPAIGN_TAGS, VedaAgent, hand_to_reception, LANGUAGE_NAMES,
                     returning_greeting, clean, last_language, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
+from telemetry import TelemetryPublisher, enum_value, jsonable
 
 ROOT = Path(__file__).resolve().parent.parent
+API_URL = os.getenv("API_URL", "http://localhost:4000")
+TELEMETRY_URL = os.getenv("TELEMETRY_URL", API_URL)
+TELEMETRY_SHARED_SECRET = os.getenv("TELEMETRY_SHARED_SECRET", "veda-local-telemetry")
+LOAD_THRESHOLD = float(os.getenv("LIVEKIT_LOAD_THRESHOLD", "0.95"))
 AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "veda")
 REQUIRED = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "OPENAI_API_KEY", "SARVAM_API_KEY"]
 RECORDING = ["SUPABASE_URL", "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_S3_ACCESS_KEY_ID",
@@ -197,16 +202,6 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
-# No warm idle process: a second copy of the VAD model would push the 512 MB free instance out of memory.
-# The job process starts when a call arrives. Long shutdown window: the call is posted to the API
-# during shutdown, and that has to be allowed to retry while a sleeping API wakes up.
-# Render's free instance has half a CPU, so loading the VAD model is slow: allow 60s for the warm process to start.
-# load_threshold=inf: LiveKit's default (0.7) marks the worker unavailable on a small instance, so it gets no calls.
-# One instance serves one caller at a time on the free tier, so refusing work by load does not help.
-# THREAD: run each call in a thread of this process instead of a separate process. A separate process loads the
-# whole voice stack again (about 150 MB each, plus helpers), which was pushing the 512 MB free instance over its limit.
-# Render's free plan (it sets RENDER) has little memory: run calls in threads with no warm process.
-# Everywhere else keep LiveKit's defaults: one warm process per call, so the first call starts fast and a crash stays local.
 if os.getenv("RENDER"):
     server = AgentServer(
         setup_fnc=prewarm,
@@ -218,7 +213,15 @@ if os.getenv("RENDER"):
         load_threshold=float("inf"),
     )
 else:
-    server = AgentServer(setup_fnc=prewarm, port=HEALTH_PORT, initialize_process_timeout=60.0)
+    server = AgentServer(
+        setup_fnc=prewarm,
+        job_executor_type=JobExecutorType.PROCESS,
+        num_idle_processes=int(os.getenv("LIVEKIT_IDLE_PROCESSES", "1")),
+        port=HEALTH_PORT,
+        shutdown_process_timeout=180.0,
+        initialize_process_timeout=60.0,
+        load_threshold=LOAD_THRESHOLD,
+    )
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
@@ -349,6 +352,47 @@ async def entrypoint(ctx: JobContext) -> None:
         # cutting in. Cloud only: if it is unreachable, turns end on the silence timer as before.
         turn_handling={"turn_detection": inference.TurnDetector(version="v1", local_fallback=False)},
     )
+    telemetry = TelemetryPublisher(
+        ctx.room,
+        ctx.room.name,
+        state,
+        session,
+        started.timestamp(),
+        TELEMETRY_URL,
+        TELEMETRY_SHARED_SECRET,
+    )
+
+    @session.on("tool_execution_updated")
+    def on_tool_execution(event) -> None:
+        telemetry.emit("tool", jsonable(event))
+
+    def on_llm_metrics(metrics) -> None:
+        telemetry.emit("llm_usage", {"metrics": jsonable(metrics)})
+
+    session.llm.on("metrics_collected", on_llm_metrics)
+
+    @session.on("agent_state_changed")
+    def on_agent_state_changed(event) -> None:
+        telemetry.emit("agent_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
+
+    @session.on("metrics_collected")
+    def on_metrics(event) -> None:
+        telemetry.emit("metrics", {"metrics": jsonable(event.metrics)}, reliable=False)
+
+    @session.on("session_usage_updated")
+    def on_usage(event) -> None:
+        telemetry.emit("usage", {"usage": jsonable(event.usage)})
+
+    @session.on("overlapping_speech")
+    def on_overlap(event) -> None:
+        telemetry.emit("overlap", jsonable(event), reliable=False)
+
+    @session.on("error")
+    def on_agent_error(event) -> None:
+        telemetry.emit("error", {"error": str(getattr(event, "error", event)), "source": type(getattr(event, "source", None)).__name__})
+
+    telemetry.emit("session_started", {"room": ctx.room.name})
+
     phone_call = participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
     room_options = room_io.RoomOptions(audio_input=room_io.AudioInputOptions(
         # Background noise filter: the phone-tuned model for SIP callers, the general one for the browser.
@@ -376,6 +420,12 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
+        telemetry.emit("transcript_partial", {
+            "text": event.transcript,
+            "is_final": event.is_final,
+            "language": str(event.language) if event.language else None,
+            "item_id": event.item_id,
+        }, reliable=False)
         if any(c.isalnum() for c in event.transcript):
             heard["words_at"] = time.monotonic()  # real words, even partial ones: the unclear-audio check stands down
         if not event.is_final:
@@ -408,6 +458,19 @@ async def entrypoint(ctx: JobContext) -> None:
     @session.on("conversation_item_added")
     def on_item(event) -> None:
         item = event.item
+        if getattr(item, "type", None) == "message":
+            telemetry.emit("conversation", {
+                "id": item.id,
+                "role": item.role,
+                "text": item.text_content or "",
+                "interrupted": getattr(item, "interrupted", False),
+                "metrics": jsonable(getattr(item, "metrics", {})),
+            })
+        elif getattr(item, "type", None) == "agent_handoff":
+            telemetry.emit("handoff", {
+                "old_agent_id": item.old_agent_id,
+                "new_agent_id": item.new_agent_id,
+            })
         if getattr(item, "role", None) == "assistant" and getattr(item, "text_content", None):
             state.copilot.add_line("assistant", clean(item.text_content))
             if kind == "interpreter":
@@ -465,6 +528,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("user_state_changed")
     def on_user_state(event) -> None:
+        telemetry.emit("user_state", {"old_state": enum_value(event.old_state), "new_state": enum_value(event.new_state)})
         if event.old_state == "speaking" and kind != "interpreter" and heard["spoke_at"] \
                 and time.monotonic() - heard["spoke_at"] >= UNCLEAR_MIN_SPEECH:
             asyncio.create_task(check_unclear(heard["spoke_at"]))
@@ -488,6 +552,9 @@ async def entrypoint(ctx: JobContext) -> None:
                 continue
             start_ms = max(0, int((item.created_at - started.timestamp()) * 1000))
             lines.append({"role": item.role, "content": clean(item.text_content), "start_ms": start_ms})
+        telemetry.emit("snapshot", telemetry.snapshot())
+        telemetry.emit("session_ended", {"reason": "shutdown", "llm_cost": telemetry.llm_cost_summary()})
+        await telemetry.close()
         await post_call({
             "room_name": ctx.room.name,
             "kind": kind,
