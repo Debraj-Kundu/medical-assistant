@@ -15,7 +15,7 @@ test('submission payload: generic shape, defaults, edit flag', () => {
   assert.equal(p.enquiry_id, 'ENQ-000007');
   assert.equal(p.is_edited, true);
   assert.equal(p.language, 'en');
-  assert.deepEqual(p.patient_details, { full_name: 'Asha', date_of_birth: null, gender: null, mobile_number: '9876543210', is_self: true, relationship: null });
+  assert.deepEqual(p.patient_details, { full_name: 'Asha', date_of_birth: null, gender: null, height_cm: null, weight_kg: null, mobile_number: '9876543210', is_self: true, relationship: null });
   assert.deepEqual(p.additional_questions, [{ question: 'Parking?', answer: '' }]);
   assert.deepEqual(p.unanswered_questions, []);
   assert.equal(p.created_at, '2026-11-27T10:00:00.000Z');

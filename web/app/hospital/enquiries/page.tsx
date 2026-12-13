@@ -1,5 +1,5 @@
 import Inbox from '@/components/Inbox';
 
-export default function Hospital() {
+export default function HospitalEnquiries() {
   return <Inbox mode="hospital" />;
 }

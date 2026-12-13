@@ -6,20 +6,21 @@ import { useEffect, useState } from 'react';
 import { api, Followup, LiveCall, Row } from '@/lib/api';
 import { Icon } from './ui';
 import { inRange, TODAY } from './Filters';
+import { toast } from './Toast';
 
 const NAV: { href: string; label: string; short: string; icon: string; group: string }[] = [
-  { href: '/insights', label: 'Insights', short: 'Insights', icon: 'chart', group: 'Dashboard' },
-  { href: '/enquiries', label: 'Enquiries', short: 'Enquiries', icon: 'inbox', group: 'Front desk' },
-  { href: '/live', label: 'Live calls', short: 'Live', icon: 'live', group: 'Front desk' },
-  { href: '/followups', label: 'Follow-ups', short: 'Follow-ups', icon: 'phone', group: 'Front desk' },
-  { href: '/reminders', label: 'Appointment reminders', short: 'Reminders', icon: 'bell', group: 'Outreach' },
-  { href: '/reports', label: 'Reports ready', short: 'Reports', icon: 'flask', group: 'Outreach' },
-  { href: '/schedule-updates', label: 'Schedule updates', short: 'Schedule', icon: 'clock', group: 'Outreach' },
-  { href: '/health-camps', label: 'Health camps', short: 'Camps', icon: 'megaphone', group: 'Outreach' },
-  { href: '/interpreter', label: 'Interpreter', short: 'Interpreter', icon: 'globe', group: 'Care' },
-  { href: '/voice-notes', label: 'Voice notes', short: 'Notes', icon: 'note', group: 'Care' },
-  { href: '/passport', label: 'Patient Passport', short: 'Passport', icon: 'shield', group: 'Care' },
-  { href: '/teach', label: 'Teach Veda', short: 'Teach', icon: 'book', group: 'Knowledge' },
+  { href: '/admin/insights', label: 'Insights', short: 'Insights', icon: 'chart', group: 'Dashboard' },
+  { href: '/admin/enquiries', label: 'Enquiries', short: 'Enquiries', icon: 'inbox', group: 'Front desk' },
+  { href: '/admin/live', label: 'Live calls', short: 'Live', icon: 'live', group: 'Front desk' },
+  { href: '/admin/followups', label: 'Follow-ups', short: 'Follow-ups', icon: 'phone', group: 'Front desk' },
+  { href: '/admin/reminders', label: 'Appointment reminders', short: 'Reminders', icon: 'bell', group: 'Outreach' },
+  { href: '/admin/reports', label: 'Reports ready', short: 'Reports', icon: 'flask', group: 'Outreach' },
+  { href: '/admin/schedule-updates', label: 'Schedule updates', short: 'Schedule', icon: 'clock', group: 'Outreach' },
+  { href: '/admin/health-camps', label: 'Health camps', short: 'Camps', icon: 'megaphone', group: 'Outreach' },
+  { href: '/admin/interpreter', label: 'Interpreter', short: 'Interpreter', icon: 'globe', group: 'Care' },
+  { href: '/admin/voice-notes', label: 'Voice notes', short: 'Notes', icon: 'note', group: 'Care' },
+  { href: '/admin/passport', label: 'Patient Passport', short: 'Passport', icon: 'shield', group: 'Care' },
+  { href: '/admin/teach', label: 'Teach Veda', short: 'Teach', icon: 'book', group: 'Knowledge' },
 ];
 
 type Badge = { n: number; title: string; alert?: boolean };
@@ -55,6 +56,7 @@ export default function Sidebar() {
     try {
       const c = await api<Record<string, string>>('/v1/configuration', { method: 'PUT', body: JSON.stringify({ service_status: on ? 'off' : 'on' }) });
       setOn(c.service_status !== 'off');
+      toast.success(c.service_status !== 'off' ? 'Veda is now answering calls.' : 'Veda switched off.');
     } finally {
       setSaving(false);
     }
@@ -86,21 +88,21 @@ export default function Sidebar() {
       // Every number counts today only (India time), the same as each page's default date.
       const today = (iso: string | null | undefined) => inRange(iso, TODAY);
       const next: Record<string, Badge> = {};
-      if (rows) { const t = rows.filter((r) => today(r.created_at) && r.section === 'inbox'); next['/enquiries'] = { n: t.length, title: 'waiting to submit today', alert: t.some((r) => r.is_urgent) }; }
+      if (rows) { const t = rows.filter((r) => today(r.created_at) && r.section === 'inbox'); next['/admin/enquiries'] = { n: t.length, title: 'waiting to submit today', alert: t.some((r) => r.is_urgent) }; }
       if (fus) {
         const group = (href: string, pick: (f: Followup) => boolean) => {
           const g = fus.filter((f) => pick(f) && today(f.due_at)), att = g.filter((f) => f.needs_attention).length;
           next[href] = { n: g.length, title: `calls today${att ? `, ${att} need attention` : ''}`, alert: att > 0 };
         };
-        group('/followups', (f) => f.kind !== 'notice');
-        group('/reminders', (f) => f.kind === 'notice' && f.notice?.campaign === 'reminder');
-        group('/reports', (f) => f.kind === 'notice' && f.notice?.campaign === 'report');
-        group('/health-camps', (f) => f.kind === 'notice' && f.notice?.campaign === 'camp');
-        group('/schedule-updates', (f) => f.kind === 'notice' && !f.notice?.campaign);
+        group('/admin/followups', (f) => f.kind !== 'notice');
+        group('/admin/reminders', (f) => f.kind === 'notice' && f.notice?.campaign === 'reminder');
+        group('/admin/reports', (f) => f.kind === 'notice' && f.notice?.campaign === 'report');
+        group('/admin/health-camps', (f) => f.kind === 'notice' && f.notice?.campaign === 'camp');
+        group('/admin/schedule-updates', (f) => f.kind === 'notice' && !f.notice?.campaign);
       }
-      if (notes) next['/voice-notes'] = { n: notes.filter((x) => today(x.created_at)).length, title: 'notes today' };
-      if (gaps) { const open = gaps.gaps.filter((g) => !g.answered && today(g.last_asked)).length; next['/teach'] = { n: open, title: 'new questions Veda could not answer today', alert: open > 0 }; }
-      if (pp) next['/passport'] = { n: pp.consents.filter((c) => !c.revoked_at && today(c.granted_at)).length, title: 'sharing consents given today' };
+      if (notes) next['/admin/voice-notes'] = { n: notes.filter((x) => today(x.created_at)).length, title: 'notes today' };
+      if (gaps) { const open = gaps.gaps.filter((g) => !g.answered && today(g.last_asked)).length; next['/admin/teach'] = { n: open, title: 'new questions Veda could not answer today', alert: open > 0 }; }
+      if (pp) next['/admin/passport'] = { n: pp.consents.filter((c) => !c.revoked_at && today(c.granted_at)).length, title: 'sharing consents given today' };
       setCounts(next);
     };
     load();
@@ -111,8 +113,8 @@ export default function Sidebar() {
   const groups = [...new Set(NAV.map((n) => n.group))];
   // The number for one page: live calls pulse lime; other pages show a red dot when something needs the team.
   const badgeOf = (href: string) => {
-    if (href === '/live' || href === '/interpreter') {
-      const n = href === '/live' ? live : interp;
+    if (href === '/admin/live' || href === '/admin/interpreter') {
+      const n = href === '/admin/live' ? live : interp;
       return { n, title: `${n} in call`, live: n > 0, alert: false };
     }
     const c = counts[href];
@@ -165,8 +167,8 @@ export default function Sidebar() {
           </span>
           <span className="text-[10px] font-medium">{on ? 'On' : 'Off'}</span>
         </button>
-        <Link href="/configuration" title="Configuration"
-          className={`flex w-full flex-col items-center gap-0.5 rounded-xl py-1.5 ${path.startsWith('/configuration') ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
+        <Link href="/admin/configuration" title="Configuration"
+          className={`flex w-full flex-col items-center gap-0.5 rounded-xl py-1.5 ${path.startsWith('/admin/configuration') ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
           <Icon name="settings" className="h-5 w-5 text-white/55" />
           <span className="text-[10px] font-medium">Settings</span>
         </Link>
@@ -218,8 +220,8 @@ export default function Sidebar() {
             <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px] bg-forest' : 'left-0.5'}`} />
           </span>
         </button>
-        <Link href="/configuration"
-          className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${path.startsWith('/configuration') ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
+        <Link href="/admin/configuration"
+          className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${path.startsWith('/admin/configuration') ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
           <Icon name="settings" className="h-[18px] w-[18px] text-white/50" /> Configuration
         </Link>
         <div className="mt-3 flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5">

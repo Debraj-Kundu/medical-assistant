@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Figtree } from 'next/font/google';
+import { Toaster } from '@/components/Toast';
 import './globals.css';
 
 // Proxima Nova is an Adobe Fonts face: set NEXT_PUBLIC_TYPEKIT_ID to your kit and it loads first.
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={figtree.variable}>
       <head>{typekit ? <link rel="stylesheet" href={`https://use.typekit.net/${typekit}.css`} /> : null}</head>
-      <body>{children}</body>
+      <body>{children}<Toaster /></body>
     </html>
   );
 }

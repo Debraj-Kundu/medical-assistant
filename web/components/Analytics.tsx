@@ -4,6 +4,7 @@ import { api, timeAgo } from '@/lib/api';
 import { useEffect, useState } from 'react';
 import { LANG } from './Filters';
 import { Bars, C, ChartCard, Donut, HBars, Heatmap, Legend, LineChart, Sankey, URGENT } from './charts';
+import { Skeleton } from './ui';
 
 type D = { label: string; value: number; sub?: string };
 export type Range = '24h' | '7d' | '30d' | '12m' | 'custom';
@@ -101,13 +102,48 @@ function findings(a: A) {
 /** Overview body: findings, the trend, how calls ended, the journey and top demand. */
 export function OverviewMore({ period, Icon }: { period: Period; Icon: (p: { name: string; className?: string }) => React.ReactNode }) {
   const [a, setA] = useState<A | null>(null);
+  const [loading, setLoading] = useState(true);
   const q = periodQuery(period);
-  useEffect(() => { api<A>(`/v1/insights/analytics?${q}`).then(setA).catch(() => {}); }, [q]);
-  if (!a) return <div className="mt-6 h-64 animate-pulse rounded-2xl bg-muted" />;
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    api<A>(`/v1/insights/analytics?${q}`)
+      .then((r) => live && setA(r))
+      .catch(() => {})
+      .finally(() => live && setLoading(false));
+    return () => { live = false; };
+  }, [q]);
+  if (loading || !a) {
+    return (
+      <div className="mt-6 space-y-4" aria-busy="true" aria-label="Loading analytics">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex gap-3 rounded-2xl border border-border bg-white p-4">
+              <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+              <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <div className="rounded-2xl border border-border bg-white p-5 space-y-4">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-52 w-full rounded-xl" />
+          </div>
+          <div className="rounded-2xl border border-border bg-white p-5 space-y-4">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="mx-auto h-44 w-44 rounded-full" />
+          </div>
+        </div>
+      </div>
+    );
+  }
   const o = a.operations, when = rangeText(a);
   const f = findings(a);
   return (
-    <div className="mt-6 space-y-4">
+    <div className="fade-in mt-6 space-y-4">
       {!!f.length && (
         <section>
           <h2 className="mb-3 text-lg font-semibold">What the calls are telling you <span className="text-sm font-normal text-muted-foreground">· {when}</span></h2>
@@ -144,22 +180,54 @@ export function OverviewMore({ period, Icon }: { period: Period; Icon: (p: { nam
 
 export default function Analytics({ tab, period }: { tab: Tab; period: Period }) {
   const [a, setA] = useState<A | null>(null);
+  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const q = periodQuery(period);
   useEffect(() => {
     let live = true;
-    const load = () => api<A>(`/v1/insights/analytics?${q}`).then((r) => live && (setA(r), setErr(null))).catch((e) => live && setErr((e as Error).message));
-    load();
-    const t = setInterval(load, 30_000);
+    setLoading(true);
+    const load = (initial: boolean) =>
+      api<A>(`/v1/insights/analytics?${q}`)
+        .then((r) => live && (setA(r), setErr(null)))
+        .catch((e) => live && setErr((e as Error).message))
+        .finally(() => { if (live && initial) setLoading(false); });
+    load(true);
+    const t = setInterval(() => load(false), 30_000);
     return () => { live = false; clearInterval(t); };
   }, [q]);
 
   if (err) return <p className="mt-6 rounded-2xl bg-destructive/5 p-4 text-sm text-[#a8201a]">{err}</p>;
-  if (!a) return <div className="mt-6 grid gap-4 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted" />)}</div>;
+  if (loading || !a) {
+    return (
+      <div className="mt-6 space-y-4" aria-busy="true" aria-label="Loading analytics">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className={`rounded-2xl border p-5 ${i === 0 ? 'border-forest bg-forest' : 'border-border bg-white'}`}>
+              <Skeleton dark={i === 0} className="h-3 w-24" />
+              <Skeleton dark={i === 0} className="mt-3 h-8 w-20" />
+              <Skeleton dark={i === 0} className="mt-3 h-3 w-36" />
+            </div>
+          ))}
+        </div>
+        <div className="rounded-2xl border border-border bg-white p-5 space-y-4">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-56 w-full rounded-xl" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="rounded-2xl border border-border bg-white p-5 space-y-4">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-48 w-full rounded-xl" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   const when = rangeText(a);
 
   return (
-    <div className="mt-6 space-y-4">
+    <div className="fade-in mt-6 space-y-4">
       {tab === 'operations' && <Operations o={a.operations} when={when} />}
       {tab === 'patients' && <Patients p={a.patients} when={when} />}
       {tab === 'clinical' && <Clinical c={a.clinical} when={when} />}

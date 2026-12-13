@@ -5,7 +5,7 @@ import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
 import { CATEGORIES, GENDERS } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
 import { DateFilter, dateApplied, TODAY, DateRange, distinct, FilterBar, FilterSelect, inRange, LANG } from './Filters';
-import { Empty, Icon, Pill, Stat, Tone } from './ui';
+import { CardSkeleton, Empty, Icon, ListSkeleton, Pill, Skeleton, Stat, Tone } from './ui';
 
 export type Mode = 'staff' | 'hospital';
 
@@ -39,6 +39,7 @@ const SECTIONS: { key: Section; label: string; hint: string }[] = [
   { key: 'transferred', label: 'Transferred', hint: 'Handed to reception by Veda' },
   { key: 'disconnected', label: 'Disconnected', hint: 'Incomplete calls' },
 ];
+const HOSPITAL_SECTIONS = SECTIONS.filter((s) => s.key === 'submitted' || s.key === 'transferred');
 
 export default function Inbox({ mode }: { mode: Mode }) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -53,12 +54,24 @@ export default function Inbox({ mode }: { mode: Mode }) {
 
   // Every filter runs in the browser on the full list, so the dropdowns always offer every value on record.
   const [all, setAll] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingCall, setLoadingCall] = useState(false);
   const loadRows = useCallback(async () => {
     try {
-      setAll(await api<Row[]>(`/v1/enquiries${mode === 'hospital' ? '?section=submitted' : ''}`));
+      if (mode === 'hospital') {
+        const [submitted, transferred] = await Promise.all([
+          api<Row[]>('/v1/enquiries?section=submitted'),
+          api<Row[]>('/v1/enquiries?section=transferred'),
+        ]);
+        setAll([...submitted, ...transferred]);
+      } else {
+        setAll(await api<Row[]>('/v1/enquiries'));
+      }
       setError(null);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
+    } finally {
+      setLoading(false);
     }
   }, [mode]);
   useEffect(() => {
@@ -83,7 +96,13 @@ export default function Inbox({ mode }: { mode: Mode }) {
   }, [all, filters, date]);
 
   const loadCall = useCallback(async () => {
-    if (selected) setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
+    if (!selected) return;
+    setLoadingCall(true);
+    try {
+      setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
+    } finally {
+      setLoadingCall(false);
+    }
   }, [selected]);
 
   useEffect(() => {
@@ -161,36 +180,34 @@ export default function Inbox({ mode }: { mode: Mode }) {
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex-1">
             <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary/70">{mode === 'hospital' ? 'Hospital view' : 'Front desk'}</p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-tight">{mode === 'hospital' ? 'Submitted enquiries' : 'Enquiries'}</h1>
+            <h1 className="mt-1 text-[26px] font-semibold tracking-tight">{mode === 'hospital' ? 'Enquiries & transfers' : 'Enquiries'}</h1>
           </div>
-          {mode === 'staff' && (
-            <div className="flex rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Enquiry sections">
-              {SECTIONS.map((s) => (
-                <button key={s.key} role="tab" aria-selected={section === s.key} onClick={() => switchSection(s.key)} title={s.hint}
-                  className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 font-medium transition-colors ${section === s.key ? 'bg-white text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-                  {s.label}
-                  <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${section === s.key ? (s.key === 'inbox' ? 'bg-accent text-forest' : 'bg-forest text-white') : 'bg-white text-muted-foreground'}`}>{count(s.key)}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Enquiry sections">
+            {(mode === 'hospital' ? HOSPITAL_SECTIONS : SECTIONS).map((s) => (
+              <button key={s.key} role="tab" aria-selected={section === s.key} onClick={() => switchSection(s.key)} title={s.hint}
+                className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 font-medium transition-colors ${section === s.key ? 'bg-white text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                {s.label}
+                <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${section === s.key ? (s.key === 'inbox' || (mode === 'hospital' && s.key === 'submitted') ? 'bg-accent text-forest' : 'bg-forest text-white') : 'bg-white text-muted-foreground'}`}>{count(s.key)}</span>
+              </button>
+            ))}
+          </div>
         </div>
         {mode === 'hospital' && (
           <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Stat label="Enquiries received" value={rows.length} hint="checked and sent by the front desk" tone="lime" />
-            <Stat label="Appointments" value={rows.filter((r) => r.category === 'book_appointment').length} hint="to confirm with the patient" />
-            <Stat label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught on the call" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
-            <Stat label="Branches" value={new Set(rows.map((r) => r.branch_city).filter(Boolean)).size} hint={[...new Set(rows.map((r) => r.branch_city).filter(Boolean))].slice(0, 3).join(' · ') || '—'} />
-            <Stat label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
+            <Stat loading={loading} label="Submitted enquiries" value={count('submitted')} hint="checked and sent by the front desk" tone="lime" />
+            <Stat loading={loading} label="Transferred calls" value={count('transferred')} hint="handed to reception by Veda" />
+            <Stat loading={loading} label="Appointments" value={rows.filter((r) => r.category === 'book_appointment').length} hint="to confirm with the patient" />
+            <Stat loading={loading} label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught on the call" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
+            <Stat loading={loading} label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
           </div>
         )}
         {mode === 'staff' && (
           <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Stat label="Waiting to submit" value={count('inbox')} hint="ready for a check" tone="lime" />
-            <Stat label="Calls today" value={today.length} hint={`${rows.length} on record`} />
-            <Stat label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
-            <Stat label="Handed to reception" value={count('transferred')} hint="warm transfers" />
-            <Stat label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
+            <Stat loading={loading} label="Waiting to submit" value={count('inbox')} hint="ready for a check" tone="lime" />
+            <Stat loading={loading} label="Calls today" value={today.length} hint={`${rows.length} on record`} />
+            <Stat loading={loading} label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
+            <Stat loading={loading} label="Handed to reception" value={count('transferred')} hint="warm transfers" />
+            <Stat loading={loading} label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
           </div>
         )}
         <div className="mt-4 space-y-2">
@@ -237,49 +254,68 @@ export default function Inbox({ mode }: { mode: Mode }) {
         </div>
         {error && <p className="m-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-          {visible.map((r) => {
-            const active = selected && (selected.enquiryId ?? selected.callId) === rowKey(r);
-            const name = r.patient_name ?? (r.status === 'analysing' ? 'New call' : 'Unknown caller');
-            return (
-              <li key={rowKey(r)}>
-                <button
-                  onClick={() => setSelected({ callId: r.call_id, enquiryId: r.enquiry_id })}
-                  className={`flex w-full gap-3 rounded-2xl p-3 text-left transition-colors ${active ? 'bg-muted ring-1 ring-[#cfe0c4]' : 'hover:bg-muted/60'}`}
-                >
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${r.is_urgent ? 'bg-destructive text-white' : active ? 'bg-forest text-accent' : 'bg-accent/60 text-forest'}`}>
-                    {name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate font-semibold">{name}</span>
-                      {r.is_urgent && <UrgentBadge />}
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{timeAgo(r.created_at)}</span>
-                    </span>
-                    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      {r.category && <span className="font-medium text-foreground/80">{label(r.category)}</span>}
-                      <StatusChip status={r.status} />
-                      {r.language && <span className="uppercase">{r.language}</span>}
-                      {r.enquiry_ref && <span className="ml-auto font-mono text-[11px]">{r.enquiry_ref}</span>}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {!visible.length && !error && <li className="p-6 text-center text-sm text-muted-foreground">Nothing here yet.</li>}
+          {loading ? (
+            <li className="px-2"><ListSkeleton rows={7} /></li>
+          ) : (
+            <>
+              {visible.map((r) => {
+                const active = selected && (selected.enquiryId ?? selected.callId) === rowKey(r);
+                const name = r.patient_name ?? (r.status === 'analysing' ? 'New call' : 'Unknown caller');
+                return (
+                  <li key={rowKey(r)}>
+                    <button
+                      onClick={() => setSelected({ callId: r.call_id, enquiryId: r.enquiry_id })}
+                      className={`flex w-full gap-3 rounded-2xl p-3 text-left transition-colors ${active ? 'bg-muted ring-1 ring-[#cfe0c4]' : 'hover:bg-muted/60'}`}
+                    >
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${r.is_urgent ? 'bg-destructive text-white' : active ? 'bg-forest text-accent' : 'bg-accent/60 text-forest'}`}>
+                        {name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-semibold">{name}</span>
+                          {r.is_urgent && <UrgentBadge />}
+                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">{timeAgo(r.created_at)}</span>
+                        </span>
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          {r.category && <span className="font-medium text-foreground/80">{label(r.category)}</span>}
+                          <StatusChip status={r.status} />
+                          {r.language && <span className="uppercase">{r.language}</span>}
+                          {r.enquiry_ref && <span className="ml-auto font-mono text-[11px]">{r.enquiry_ref}</span>}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {!visible.length && !error && <li className="p-6 text-center text-sm text-muted-foreground">Nothing here yet.</li>}
+            </>
+          )}
         </ul>
       </aside>
       <section className="min-w-0 flex-1 overflow-y-auto bg-[#fbfcfa]">
-        {call && selected ? (
-          <EnquiryDetail
-            key={`${call.id}:${selected.enquiryId}`}
-            call={call}
-            enquiryId={selected.enquiryId}
-            mode={mode}
-            onSelect={(enquiryId) => setSelected({ callId: call.id, enquiryId })}
-            onChanged={refresh}
-            missing={selectedRow?.missing}
-          />
+        {loading || loadingCall ? (
+          <div className="space-y-4 p-6" aria-busy="true" aria-label="Loading enquiry">
+            <div className="rounded-2xl border border-border bg-white p-6 space-y-3">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-3.5 w-72" />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <CardSkeleton lines={4} />
+              <CardSkeleton lines={4} />
+            </div>
+          </div>
+        ) : call && selected ? (
+          <div className="fade-in">
+            <EnquiryDetail
+              key={`${call.id}:${selected.enquiryId}`}
+              call={call}
+              enquiryId={selected.enquiryId}
+              mode={mode}
+              onSelect={(enquiryId) => setSelected({ callId: call.id, enquiryId })}
+              onChanged={refresh}
+              missing={selectedRow?.missing}
+            />
+          </div>
         ) : (
           <div className="p-10"><Empty icon={<Icon name="inbox" />} title="Pick an enquiry">Its details, the call recording and the transcript open here.</Empty></div>
         )}

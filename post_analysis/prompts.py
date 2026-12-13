@@ -24,6 +24,7 @@ Extract the patient's details from this call.
 - full_name: the patient's name (not the caller's, if the caller is calling for someone else).
 - date_of_birth: YYYY-MM-DD; convert spoken dates ("9 March 2012" -> 2012-03-09). null if not given or if only an age was given.
 - gender: male, female, other or prefer_not_to_say; infer only from explicit words such as "my son", "she", "Mr".
+- height_cm and weight_kg: numbers in cm and kg; convert feet/inches (5 ft 8 in -> 173) and pounds; keep the caller's rough guess; null if not known.
 - mobile_number: the call-back number as digits only, exactly as said (do not fix or pad it).
 - is_self: true if the caller is the patient; relationship: e.g. "mother", "son", "husband" when is_self is false.
 
@@ -68,11 +69,20 @@ Return each category at most once. Every call has at least one intent; use gener
 
 """ + _CONTEXT
 
+# Copies knowledge_base/departments.md (this service cannot read that folder): change both together.
+OPD_RULES = ("OPD 9:00-21:00. Today only if it is an OPD day for that department and at least an hour is left (the next full hour), "
+             "otherwise the next OPD day at 09:00. OPD days: General Medicine, Orthopaedics, Obstetrics & Gynaecology: Monday-Saturday. "
+             "Cardiology: Monday, Wednesday, Friday, Saturday. Paediatrics: every day. Dermatology: Tuesday, Thursday, Saturday.")
+
 FILLER = """\
 Fill the fields for ONE intent of this call: {category}.
 Fill ONLY these fields and set every other field to null: {fields}.
 - Dates as YYYY-MM-DD (resolve "tomorrow", "next Monday" against today), times as HH:MM 24-hour ("6 in the evening" -> 18:00).
 - branch_state: the Indian state or union territory name in English (e.g. "Uttar Pradesh"); branch_city: the city name.
+  If only a city is given, fill the state it is in (Delhi -> Delhi, Mumbai -> Maharashtra, Bengaluru -> Karnataka).
+  If the caller changed their mind, use their final choice.
+- Earliest, immediate, as soon as possible or first available: if the bot offered a day and time, use it. Otherwise work it out
+  from now and the department's OPD days: {opd_rules} Never leave preferred_date and preferred_time empty for these.
 - tests_asked: the tests named by the caller, one per item.
 - appointment_type: opd_consultation (new problem), review_visit (back to the same doctor), health_checkup (a package), lab_or_scan, vaccination, teleconsultation (video).
 - document: prescription, doctor_letter or discharge_summary. delivery_mode: whatsapp, email, sms or collect (at the counter).
@@ -89,6 +99,9 @@ You are the reviewer. A first pass extracted the structured analysis below from 
 - Keep exactly the same enquiries unless one is plainly wrong or duplicated; keep each enquiry's category.
 - Keep values in the formats described: dates YYYY-MM-DD, times HH:MM, mobile digits as said.
 - Do not invent or "fix" values the caller did not say.
+- Two worked-out values count as supported, so keep them, and fill them if missing: the branch_state of a city the caller
+  named (Delhi -> Delhi, Bengaluru -> Karnataka), and for an "earliest / immediate / as soon as possible" request the
+  preferred_date and preferred_time worked out from now and the department's OPD days (rules: {opd_rules}).
 
 FIRST PASS:
 {draft}
