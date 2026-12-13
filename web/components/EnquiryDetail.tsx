@@ -1,7 +1,9 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { api, ApiError, Call, FieldErrors, label, Patient, Payload } from '@/lib/api';
+import { api, ApiError, Call, FieldErrors, Join, label, Patient, Payload } from '@/lib/api';
+import FollowupHistory from './FollowupHistory';
+import RoomCall from './RoomCall';
 import { CATEGORY_FIELDS } from '@/lib/fields';
 import EditForm from './EditForm';
 import { Mode, StatusChip, UrgentBadge } from './Inbox';
@@ -14,6 +16,8 @@ type Props = {
   onChanged: () => Promise<void>;
   missing?: string[];
 };
+
+const FOLLOWUP_CATEGORIES = ['book_appointment', 'reschedule_appointment', 'cancel_appointment'];
 
 export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChanged, missing = [] }: Props) {
   const enquiry = call.enquiries.find((e) => e.id === enquiryId) ?? null;
@@ -30,6 +34,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
   const [errors, setErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [join, setJoin] = useState<Join | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -68,16 +73,24 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       await onChanged();
     });
 
-  const siblings = call.enquiries.filter((e) => e.id !== enquiryId);
+  const followUp = (channel: 'phone' | 'browser') =>
+    run(async () => {
+      const r = await api<{ join?: Join }>('/v1/followups', { method: 'POST', body: JSON.stringify({ enquiry_id: enquiry!.id, channel }) });
+      if (r.join) setJoin(r.join);
+      else setNotice({ ok: true, text: 'Follow-up call started. Its answers appear below as soon as it ends.' });
+    });
+
+  // The hospital only ever sees submitted enquiries, so it must not get links to drafts from the same call.
+  const siblings = call.enquiries.filter((e) => e.id !== enquiryId && (mode !== 'hospital' || e.status === 'submitted'));
 
   return (
-    <div className="mx-auto max-w-4xl p-6">
+    <div className="mx-auto max-w-4xl p-8">
       <header className="flex flex-wrap items-start gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-semibold">{patient.full_name || 'Unknown caller'}</h2>
+          <h2 className="text-[26px] font-semibold tracking-tight">{patient.full_name || 'Unknown caller'}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             {enquiry && <span className="font-mono">{enquiry.enquiry_ref}</span>}
-            {enquiry && <span className="rounded bg-muted px-1.5 py-0.5 text-foreground">{label(enquiry.category)}</span>}
+            {enquiry && <span className="font-medium text-foreground">{label(enquiry.category)}</span>}
             {enquiry && <span>{label(enquiry.enquiry_type)}</span>}
             <StatusChip status={status} />
             {call.is_urgent && <UrgentBadge />}
@@ -85,31 +98,38 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
         </div>
         {mode === 'staff' && enquiry && enquiry.status !== 'submitted' && !editing && (
           <div className="ml-auto flex gap-2">
-            <button onClick={() => { setTab('overview'); setEditing(true); }} className="btn btn-outline">Edit</button>
-            <button disabled={busy} onClick={submit} className="btn btn-primary">Submit enquiry</button>
+            <button onClick={() => { setTab('overview'); setEditing(true); }} className="btn-ghost">Edit</button>
+            <button disabled={busy} onClick={submit} className="btn">Submit enquiry</button>
           </div>
         )}
         {mode === 'staff' && call.analysis_status === 'failed' && (
-          <button disabled={busy} onClick={retry} className="btn btn-primary ml-auto">Retry analysis</button>
+          <button disabled={busy} onClick={retry} className="btn ml-auto">Retry analysis</button>
         )}
       </header>
 
       {mode === 'staff' && enquiry && enquiry.status !== 'submitted' && missing.length > 0 && (
-        <p className="mt-4 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-700">
+        <p className="mt-4 rounded-2xl border border-warn/25 bg-warn/5 p-4 text-sm text-warn">
           Incomplete. Complete these before submitting: {missing.map((k) => label(k.split('.').pop())).join(', ')}.
         </p>
       )}
       {call.is_transferred && (
-        <p className="mt-4 rounded-md border border-sky-600/50 bg-sky-600/10 p-3 text-sm text-sky-700">
+        <p className="mt-4 rounded-2xl border border-info/25 bg-info/5 p-4 text-sm text-info">
           Transferred to reception by Veda{call.transfer_reason ? `: ${call.transfer_reason}` : ''}.
         </p>
       )}
       {call.is_urgent && call.red_flag_reason && (
-        <p className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">Red flag: {call.red_flag_reason}</p>
+        <p className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/5 p-4 text-sm font-medium text-destructive">Red flag: {call.red_flag_reason}</p>
       )}
-      {notice && <p className={`mt-4 rounded-md border p-3 text-sm ${notice.ok ? 'border-primary/50 text-primary' : 'border-destructive/50 text-destructive'}`}>{notice.text}</p>}
+      {mode === 'staff' && enquiry && FOLLOWUP_CATEGORIES.includes(enquiry.category) && (
+        <FollowupHistory enquiryId={enquiry.id} onCall={followUp} busy={busy} />
+      )}
+      {join && <div className="mt-4"><RoomCall join={join} onEnd={() => setJoin(null)} className="h-[360px]" /></div>}
+      {call.kind === 'callback' && (
+        <p className="mt-4 rounded-2xl border border-border bg-muted p-4 text-sm">📞 Missed-call call-back: Veda called this patient back.</p>
+      )}
+      {notice && <p className={`mt-4 rounded-2xl border p-4 text-sm ${notice.ok ? 'border-ok/25 bg-ok/5 text-ok' : 'border-destructive/25 bg-destructive/5 text-destructive'}`}>{notice.text}</p>}
       {!enquiry && (
-        <p className="mt-4 rounded-md border border-border p-3 text-sm text-muted-foreground">
+        <p className="mt-4 rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
           {call.analysis_status === 'failed'
             ? `Analysis failed after ${call.attempts} attempts${call.analysis_error ? `: ${call.analysis_error}` : ''}.`
             : 'Analysing this call. Enquiries appear here when the post-call analysis finishes.'}
@@ -119,27 +139,35 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
         <p className="mt-4 text-sm text-muted-foreground">
           Same call:{' '}
           {siblings.map((s) => (
-            <button key={s.id} onClick={() => onSelect(s.id)} className="mr-3 text-primary underline-offset-2 hover:underline">
+            <button key={s.id} onClick={() => onSelect(s.id)} className="mr-3 font-semibold text-primary underline-offset-2 hover:underline">
               {s.enquiry_ref} · {label(s.category)}
             </button>
           ))}
         </p>
       )}
 
-      <nav className="mt-6 flex gap-1 border-b border-border text-sm">
+      <nav className="mt-8 flex gap-1 border-b border-border text-sm">
         {(['overview', 'conversation'] as const).map((t) => (
           <button key={t} disabled={!enquiry && t === 'overview'} onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-4 py-2 disabled:opacity-40 ${tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            className={`-mb-px border-b-2 px-4 py-2.5 font-medium disabled:opacity-40 ${tab === t ? 'border-forest text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
             {label(t)}
           </button>
         ))}
       </nav>
 
       {tab === 'overview' && enquiry && (editing ? (
-        <EditForm category={enquiry.category} patient={patient} payload={payload} errors={errors} busy={busy}
+        <EditForm enquiryId={enquiry.id} category={enquiry.category} patient={patient} payload={payload} errors={errors} busy={busy}
           onSave={save} onCancel={() => { setEditing(false); setErrors({}); }} />
       ) : (
-        <Overview category={enquiry.category} patient={patient} payload={payload} />
+        <>
+          {call.doctor_brief && (
+            <section className="mt-6 rounded-2xl border border-[#cfe9b4] bg-accent/25 p-5">
+              <h3 className="text-xs font-bold uppercase tracking-[.12em] text-forest">Doctor’s pre-visit brief</h3>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">{call.doctor_brief}</pre>
+            </section>
+          )}
+          <Overview category={enquiry.category} patient={patient} payload={payload} />
+        </>
       ))}
       {tab === 'conversation' && <Conversation call={call} />}
     </div>
@@ -149,7 +177,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-6">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="mb-2.5 text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -158,11 +186,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Fields({ data }: { data: [string, unknown][] }) {
   const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-2xl border border-border bg-white p-5 sm:grid-cols-2">
       {data.map(([k, v]) => (
         <div key={k}>
           <dt className="text-xs text-muted-foreground">{label(k)}</dt>
-          <dd className="mt-0.5 break-words">{show(v)}</dd>
+          <dd className="mt-0.5 break-words font-medium">{show(v)}</dd>
         </div>
       ))}
     </dl>
@@ -188,7 +216,7 @@ function Overview({ category, patient, payload }: { category: string; patient: P
         {qa.length ? (
           <ul className="space-y-2">
             {qa.map((q, i) => (
-              <li key={i} className="rounded-lg border border-border bg-card p-3">
+              <li key={i} className="rounded-2xl border border-border bg-white p-4">
                 <p className="font-medium">{q.question}</p>
                 <p className="mt-1 text-muted-foreground">{q.answer || 'Not answered on the call'}</p>
               </li>
@@ -219,12 +247,12 @@ function Conversation({ call }: { call: Call }) {
       {call.recording_url ? (
         <audio ref={audio} controls src={call.recording_url} className="w-full" onTimeUpdate={(e) => setNowMs(e.currentTarget.currentTime * 1000)} />
       ) : (
-        <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">Recording not configured for this call.</p>
+        <p className="rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">Recording not configured for this call.</p>
       )}
       {hasTranslation && (
-        <div className="seg" role="tablist">
+        <div className="inline-flex rounded-full bg-muted p-1 text-sm">
           {['Original', 'English'].map((t, i) => (
-            <button key={t} role="tab" aria-selected={english === (i === 1)} onClick={() => setEnglish(i === 1)}>{t}</button>
+            <button key={t} onClick={() => setEnglish(i === 1)} className={`rounded-full px-3.5 py-1 font-medium ${english === (i === 1) ? 'bg-white shadow-sm' : 'text-muted-foreground'}`}>{t}</button>
           ))}
         </div>
       )}
@@ -233,9 +261,9 @@ function Conversation({ call }: { call: Call }) {
           <li key={l.seq}>
             <button
               onClick={() => { if (audio.current && l.start_ms !== null) { audio.current.currentTime = l.start_ms / 1000; audio.current.play(); } }}
-              className={`w-full rounded-lg border p-3 text-left ${i === current ? 'border-primary bg-primary/10' : 'border-border bg-card'} ${l.role === 'user' ? 'ml-auto' : ''}`}
+              className={`block max-w-[80%] rounded-2xl border p-3.5 text-left transition-colors ${i === current ? 'border-[#a9dc78] bg-accent/40' : l.role === 'user' ? 'ml-auto border-border bg-white' : 'border-transparent bg-muted'}`}
             >
-              <span className={`text-xs font-semibold ${l.role === 'user' ? 'text-sky-600' : 'text-primary'}`}>{l.role === 'user' ? 'Caller' : 'Veda'}</span>
+              <span className={`text-[11px] font-bold uppercase tracking-wider ${l.role === 'user' ? 'text-info' : 'text-primary'}`}>{l.role === 'user' ? 'Caller' : 'Veda'}</span>
               <p className="mt-1">{english ? l.content_en || l.content : l.content}</p>
             </button>
           </li>

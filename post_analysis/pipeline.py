@@ -10,8 +10,8 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 import prompts
-from merge import finalise, merge, unique_categories
-from schemas import CATEGORY_FIELDS, Analysis, CallMeta, EnquiryDraft, Intents, Patient, Translation
+from merge import finalise, keep_general, merge, unique_categories
+from schemas import CATEGORY_FIELDS, Analysis, CallMeta, EnquiryDraft, Intents, Patient, QuestionScreen, Translation
 
 log = logging.getLogger("post_analysis")
 MODEL = os.getenv("ANALYSIS_MODEL", "openai/gpt-4.1")
@@ -52,7 +52,9 @@ async def analyse(lines: list[dict]) -> dict:
     english = {t["seq"]: t["content_en"] for t in translation.get("lines", [])}
     speaker = {"user": "caller", "assistant": "bot"}
     transcript_en = "\n".join(f'{l["seq"]} | {speaker[l["role"]]} | {english.get(l["seq"], l["content"])}' for l in lines)
-    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+    # Weekday + ISO date in India time, so "next Monday" and OPD-day checks resolve correctly.
+    now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today = f"{now:%A}, {now.date().isoformat()}"
     base = {"transcript_en": transcript_en, "today": today}
 
     first = await _run(
@@ -81,6 +83,24 @@ async def analyse(lines: list[dict]) -> dict:
         log.exception("headmaster failed; keeping the first-pass analysis")
         reviewed = None
     result = finalise(draft, reviewed)
+    result["unanswered_questions"] = await screen_questions(
+        result.get("unanswered_questions") or [], [(result.get("patient") or {}).get("full_name")])
     result["language"] = translation.get("language", "en")
     result["content_en"] = english
     return result
+
+
+async def screen_questions(questions: list[str], names: list | None = None) -> list[str]:
+    """AI check that only general hospital questions reach Teach Veda; hard rules run after it, and alone if it fails."""
+    questions = [q for q in questions if isinstance(q, str) and q.strip()]
+    if not questions:
+        return []
+    names = [n for n in (names or []) if n]
+    try:
+        state = await _run(_agent("question_screener", prompts.SCREEN_QUESTIONS, QuestionScreen, "screen"),
+                           {"questions": json.dumps(questions, ensure_ascii=False)})
+        screen = state.get("screen")
+    except Exception:
+        log.exception("question screener failed; only the hard rules apply")
+        screen = None
+    return keep_general(questions, screen, names)

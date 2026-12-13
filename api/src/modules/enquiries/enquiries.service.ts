@@ -4,14 +4,33 @@ import { completenessErrors, validateEdit } from '../../common/validation';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { ListQueryDto } from './dto';
+import { dictate } from './dictate';
 import { buildSubmission, EnquiryPayload } from './submission';
+import { ageOf } from '../insights/analytics';
 
 type Json = Record<string, any>;
+const FIELDS: Record<string, string[]> = {
+  book_appointment: ['appointment_type', 'symptoms', 'duration', 'department_or_doctor', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
+  reschedule_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'new_preferred_date', 'new_preferred_time', 'reason', 'branch_state', 'branch_city'],
+  cancel_appointment: ['existing_date', 'existing_time', 'department_or_doctor', 'reason', 'branch_state', 'branch_city'],
+  prescription_copy: ['document', 'department_or_doctor', 'visit_date', 'purpose', 'delivery_mode'],
+  test_results: ['tests_asked', 'test_date', 'hospital_id', 'delivery_mode'],
+  medical_certificate: ['certificate_type', 'purpose', 'illness_from_date', 'illness_to_date', 'department_or_doctor', 'seen_by_doctor'],
+  repeat_prescription: ['medicines', 'department_or_doctor', 'last_prescription_date', 'delivery_mode'],
+  billing_insurance: ['question', 'insurer_or_scheme', 'answer_given'],
+  registration: ['preferred_language', 'has_abha', 'branch_state', 'branch_city'],
+  pharmacy_request: ['medicines', 'has_prescription', 'delivery_mode', 'answer_given'],
+  test_prices: ['tests_asked', 'answer_given'],
+  hospital_timings: ['asked_about', 'answer_given'],
+  jobs: ['role_interested', 'experience', 'answer_given'],
+  general_enquiry: ['question', 'answer_given'],
+};
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 type InboxRow = {
   call_id: string; enquiry_id: string | null; enquiry_ref: string | null; patient_name: string | null; mobile_number: string | null;
   category: string | null; enquiry_type: string | null; branch_state: string | null; branch_city: string | null;
   is_urgent: boolean; language: string | null; status: string; created_at: Date;
+  gender: string | null; age: number | null; channel: 'phone' | 'web'; repeat: boolean; edited: boolean; transferred: boolean; department: string | null;
   section: 'inbox' | 'submitted' | 'transferred' | 'disconnected'; missing: string[];
 };
 
@@ -25,13 +44,24 @@ export class EnquiriesService {
   // ponytail: builds the inbox in memory from the latest 500 calls; move filters into SQL past that.
   async list(q: ListQueryDto) {
     const calls = await this.prisma.call.findMany({
+      where: { kind: { in: ['intake', 'callback'] } },
       orderBy: [{ is_urgent: 'desc' }, { created_at: 'desc' }],
       take: 500,
       include: { enquiries: { orderBy: [{ created_at: 'asc' }, { enquiry_ref: 'asc' }] } },
     });
+    // A repeat caller: an earlier call in this list came from the same number (last 10 digits).
+    const num = (c: (typeof calls)[number]) => String(c.caller_phone || ((c.patient_details ?? c.ai_patient_details ?? {}) as Json).mobile_number || '').replace(/\D/g, '').slice(-10);
+    const firstSeen = new Map<string, Date>();
+    for (const c of calls) { const n = num(c); if (n.length === 10 && (!firstSeen.has(n) || c.created_at < firstSeen.get(n)!)) firstSeen.set(n, c.created_at); }
     const perCall = await Promise.all(calls.map(async (c): Promise<InboxRow[]> => {
       const patient = (c.patient_details ?? c.ai_patient_details ?? {}) as Json;
+      const n = num(c);
       const base = {
+        gender: patient.gender ?? null,
+        age: ageOf(patient.date_of_birth, c.created_at),
+        channel: (c.caller_phone || c.room_name.startsWith('call-') ? 'phone' : 'web') as 'phone' | 'web',
+        repeat: n.length === 10 && firstSeen.get(n)! < c.created_at,
+        transferred: c.is_transferred,
         call_id: c.id,
         patient_name: patient.full_name ?? null,
         mobile_number: patient.mobile_number ?? null,
@@ -44,7 +74,7 @@ export class EnquiriesService {
         // and a failed analysis is incomplete, so Disconnected.
         const failed = c.analysis_status === 'failed';
         return [{
-          ...base, enquiry_id: null, enquiry_ref: null, category: null, enquiry_type: null, branch_state: null, branch_city: null,
+          ...base, edited: false, department: null, enquiry_id: null, enquiry_ref: null, category: null, enquiry_type: null, branch_state: null, branch_city: null,
           status: failed ? 'failed' : 'analysing', section: c.is_transferred ? 'transferred' : failed ? 'disconnected' : 'inbox', missing: [],
         }];
       }
@@ -55,12 +85,14 @@ export class EnquiriesService {
         const missing = e.status === 'submitted' ? [] : Object.keys(await completenessErrors(e.category, patient, payload, c.is_transferred));
         return {
           ...base,
+          edited: e.is_edited || !!c.patient_details,
           enquiry_id: e.id,
           enquiry_ref: e.enquiry_ref,
           category: e.category,
           enquiry_type: e.enquiry_type,
           branch_state: details.branch_state ?? null,
           branch_city: details.branch_city ?? null,
+          department: details.department_or_doctor ?? null,
           status,
           section: e.status === 'submitted' ? 'submitted' : c.is_transferred ? 'transferred' : missing.length ? 'disconnected' : 'inbox',
           missing,
@@ -132,5 +164,11 @@ export class EnquiriesService {
     });
     if (!count) throw new ConflictException('already submitted');
     return submission;
+  }
+
+  async dictate(id: string, body: Record<string, unknown>) {
+    const enquiry = await this.load(id);
+    if (enquiry.status === 'submitted') throw new ConflictException('a submitted enquiry can no longer be edited');
+    return dictate(enquiry.category, FIELDS[enquiry.category] ?? [], body);
   }
 }

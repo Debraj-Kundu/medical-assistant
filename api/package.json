@@ -4,8 +4,8 @@
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "start:prod": "prisma migrate deploy && node dist/seed.js && node dist/main.js",
-    "test": "npm run build && node --test dist/common/validation.test.js dist/modules/enquiries/submission.test.js dist/modules/telemetry/telemetry.service.test.js",
+    "start:prod": "prisma migrate deploy && node dist/main.js",
+    "test": "npm run build && node --test dist/common/validation.test.js dist/modules/enquiries/submission.test.js dist/modules/insights/personal.test.js dist/modules/telemetry/telemetry.service.test.js",
     "seed": "node dist/seed.js"
   },
   "dependencies": {
@@ -15,6 +15,7 @@
     "@prisma/client": "6.19.3",
     "class-transformer": "0.5.1",
     "class-validator": "0.14.4",
+    "livekit-server-sdk": "^2.20.1",
     "prisma": "6.19.3",
     "redis": "4.7.0",
     "reflect-metadata": "0.2.2",

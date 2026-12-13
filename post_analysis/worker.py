@@ -38,13 +38,18 @@ def main() -> None:
         while True:
             time.sleep(3600)
     log.info("worker started, polling every %ss", POLL_SECONDS)
+    down = 0
     while True:
         try:
             if not run_once():
                 time.sleep(POLL_SECONDS)
+            down = 0
         except Exception as e:
-            log.warning("database not ready: %s", e)
-            time.sleep(5)
+            # Back off while the database is unreachable (5 s, 10 s, 20 s ... up to 60 s) instead of hammering it.
+            wait = min(60, 5 * 2 ** min(down, 4))
+            down += 1
+            log.warning("database not ready (%s); retrying in %ss", e, wait)
+            time.sleep(wait)
 
 
 if __name__ == "__main__":

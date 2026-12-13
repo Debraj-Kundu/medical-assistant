@@ -4,7 +4,8 @@ The caller may speak English, Hindi (Devanagari or romanised) or Hinglish.
 
 For every line, return its seq and an accurate, literal English translation (copy English lines unchanged).
 Keep names, numbers, dates and medical words exactly as said. Do not summarise or add anything.
-Also return the call language: "en" if the caller spoke only English, "hi" if mainly Hindi, "mixed" for Hinglish or both.
+Also return the call language: the caller's main language as a code: "en" English, "hi" Hindi, "bn" Bengali, "ta" Tamil, "te" Telugu,
+"kn" Kannada, "ml" Malayalam, "mr" Marathi, "gu" Gujarati, "pa" Punjabi, "od" Odia; "mixed" for Hinglish or a mix of languages.
 
 TRANSCRIPT (seq | speaker | text):
 {transcript}
@@ -35,19 +36,34 @@ Analyse this call.
   seizure, severe allergic reaction, poisoning or overdose, suicidal thoughts, severe burns, major injury, pregnancy emergency, a very unwell child)
   or the bot gave the 108 / 112 emergency message.
 - red_flag_reason: the red flag in a few words, or null.
-- unanswered_questions: every question the caller asked that the bot could not answer from its knowledge base, in English, one per item.
+- unanswered_questions: general questions about the hospital that the bot could not answer from its knowledge base (timings, prices,
+  services, facilities, departments, insurance, parking, visiting rules), in short plain English, one per item. Staff will read these and
+  teach the answer to every future caller, so write each one as any caller could ask it:
+  never include a name, phone number, ID, date of birth, address or any other detail about the caller or patient;
+  never include questions about the caller's own case (their report, test result, bill, refund, prescription, diagnosis,
+  appointment status, records) or about a staff member's personal details. Leave those out completely. [] if none.
+- doctor_brief: only when an appointment was booked or symptoms were described, a pre-visit brief for the doctor, at most 5 short lines:
+  "Patient: <name, age or DOB, gender if known>" / "Complaint: <symptoms> for <duration>" / "Patient's words: <a short quote, translated>" /
+  "Flags: <red flags or none>" / "Asked: <questions for the doctor, or none>". No diagnosis and no advice. null otherwise.
 
 """ + _CONTEXT
 
 INTENTS = """\
 List every distinct intent the caller had in this call, in the order they came up. Allowed categories:
-- book_appointment: wants to see a doctor / book a new appointment (also for symptoms, and for emergencies where an appointment was discussed)
+- book_appointment: wants a new appointment of any type: doctor visit, review visit, health check-up package, lab test or scan, vaccination, video consultation (also for symptoms, and for emergencies where an appointment was discussed)
 - reschedule_appointment: change an existing appointment
 - cancel_appointment: cancel an existing appointment
+- prescription_copy: wants a copy of a prescription, a doctor's letter or a discharge summary
+- test_results: wants their test or scan report
+- medical_certificate: wants a medical certificate (sick leave or fitness)
+- repeat_prescription: wants the same medicines prescribed again
+- billing_insurance: bills, payments, refunds, insurance, cashless (TPA) or government schemes (Ayushman Bharat, CGHS, ECHS)
+- registration: wants to register as a new patient or get a hospital ID (UHID) card
+- pharmacy_request: asked about a medicine at the hospital pharmacy (availability, price, delivery) or wanted a pharmacist's help
 - test_prices: asked the price of tests or scans
 - hospital_timings: asked about timings or opening hours
 - jobs: asked about jobs or vacancies
-- general_enquiry: any other hospital question (documents, payment, insurance, visitors, parking, reports, branches), or the call had no clear request
+- general_enquiry: any other hospital question (visitors, parking, branches, ambulance), or the call had no clear request
 Return each category at most once. Every call has at least one intent; use general_enquiry if nothing else fits.
 
 """ + _CONTEXT
@@ -58,6 +74,10 @@ Fill ONLY these fields and set every other field to null: {fields}.
 - Dates as YYYY-MM-DD (resolve "tomorrow", "next Monday" against today), times as HH:MM 24-hour ("6 in the evening" -> 18:00).
 - branch_state: the Indian state or union territory name in English (e.g. "Uttar Pradesh"); branch_city: the city name.
 - tests_asked: the tests named by the caller, one per item.
+- appointment_type: opd_consultation (new problem), review_visit (back to the same doctor), health_checkup (a package), lab_or_scan, vaccination, teleconsultation (video).
+- document: prescription, doctor_letter or discharge_summary. delivery_mode: whatsapp, email, sms or collect (at the counter).
+- certificate_type: sick_leave, fitness or other. seen_by_doctor: whether a doctor examined them for this illness.
+- medicines: the medicine names as the caller said them. has_abha / has_prescription: yes or no. hospital_id: the UHID or MR number if given.
 - answer_given: what the bot answered for this intent, briefly; null if it could not answer.
 - additional_questions: other questions the caller asked that belong to this intent, each with the bot's answer, or null if not answered.
 
@@ -74,3 +94,22 @@ FIRST PASS:
 {draft}
 
 """ + _CONTEXT
+
+
+SCREEN_QUESTIONS = """\
+You check questions before hospital staff see them in "Teach Veda", where they write one answer that the voice bot then gives to EVERY caller.
+So only general questions about the hospital may pass. Questions come from Indian callers and may mix English, Hindi or other languages.
+
+For each question decide:
+- "general": any caller could ask it, about timings, prices, services, departments, doctors' OPD days, facilities, insurance accepted,
+  parking, visiting rules, jobs, directions. Example: "Do you offer physiotherapy at home?"
+- "personal": it is about one person: the caller's or a patient's own report, test result, bill, refund, claim, prescription, diagnosis,
+  admission, appointment status or records; or it contains a name, phone number, ID, date of birth, address or other detail of a person;
+  or it asks a staff member's private details (personal number, home, family, salary of a named person).
+For a personal question that hides a general one, write general_version with every personal detail removed
+("Can my mother Sunita get physio at home?" -> "Do you offer physiotherapy at home?"). If nothing general is left, general_version is null.
+Never put a name, number, date or other personal detail in general_version. Return one item per question, in the same order.
+
+Questions (JSON list):
+{questions}
+"""

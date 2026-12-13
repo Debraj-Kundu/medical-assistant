@@ -29,8 +29,11 @@ export const STATES = [
 export const GENDERS = ['male', 'female', 'other', 'prefer_not_to_say'];
 export const CATEGORIES = [
   'book_appointment', 'reschedule_appointment', 'cancel_appointment',
+  'prescription_copy', 'test_results', 'medical_certificate', 'repeat_prescription', 'billing_insurance', 'registration', 'pharmacy_request',
   'test_prices', 'hospital_timings', 'jobs', 'general_enquiry',
 ] as const;
+export const APPOINTMENT_TYPES = ['opd_consultation', 'review_visit', 'health_checkup', 'lab_or_scan', 'vaccination', 'teleconsultation'];
+const DELIVERY = ['whatsapp', 'email', 'sms', 'collect'];
 export type Category = (typeof CATEGORIES)[number];
 
 const MOBILE_IN = /^(?:\+?91|0)?[6-9]\d{9}$/;
@@ -148,6 +151,7 @@ class BranchDto {
 }
 
 export class BookAppointmentDto extends BranchDto {
+  @OptionalClean() @IsIn(APPOINTMENT_TYPES, { message: `must be one of ${APPOINTMENT_TYPES.join(', ')}` }) appointment_type?: string | null;
   @Text(1000) symptoms?: string | null;
   @Text(100) duration?: string | null;
   @Text(100, 2) department_or_doctor?: string | null;
@@ -169,6 +173,55 @@ export class CancelAppointmentDto extends BranchDto {
   @OptionalClean() @AnyTime() existing_time?: string | null;
   @Text(100, 2) department_or_doctor?: string | null;
   @Text(1000) reason?: string | null;
+}
+
+export class PrescriptionCopyDto {
+  @OptionalClean() @IsIn(['prescription', 'doctor_letter', 'discharge_summary']) document?: string | null;
+  @Text(100, 2) department_or_doctor?: string | null;
+  @OptionalClean() @NearDate() visit_date?: string | null;
+  @Text(300) purpose?: string | null;
+  @OptionalClean() @IsIn(DELIVERY) delivery_mode?: string | null;
+}
+
+export class TestResultsDto {
+  @CleanEach() @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(2, 100, { each: true }) tests_asked?: string[] | null;
+  @OptionalClean() @NearDate() test_date?: string | null;
+  @Text(40) hospital_id?: string | null;
+  @OptionalClean() @IsIn(DELIVERY) delivery_mode?: string | null;
+}
+
+export class MedicalCertificateDto {
+  @OptionalClean() @IsIn(['sick_leave', 'fitness', 'other']) certificate_type?: string | null;
+  @Text(300) purpose?: string | null;
+  @OptionalClean() @NearDate() illness_from_date?: string | null;
+  @OptionalClean() @NearDate() illness_to_date?: string | null;
+  @Text(100, 2) department_or_doctor?: string | null;
+  @OptionalClean() @IsIn(['yes', 'no']) seen_by_doctor?: string | null;
+}
+
+export class RepeatPrescriptionDto {
+  @Text(1000, 2) medicines?: string | null;
+  @Text(100, 2) department_or_doctor?: string | null;
+  @OptionalClean() @NearDate() last_prescription_date?: string | null;
+  @OptionalClean() @IsIn(DELIVERY) delivery_mode?: string | null;
+}
+
+export class BillingInsuranceDto {
+  @Text(1000) question?: string | null;
+  @Text(100) insurer_or_scheme?: string | null;
+  @Text(1000) answer_given?: string | null;
+}
+
+export class RegistrationDto extends BranchDto {
+  @Text(40) preferred_language?: string | null;
+  @OptionalClean() @IsIn(['yes', 'no']) has_abha?: string | null;
+}
+
+export class PharmacyRequestDto {
+  @Text(1000, 2) medicines?: string | null;
+  @OptionalClean() @IsIn(['yes', 'no']) has_prescription?: string | null;
+  @OptionalClean() @IsIn(DELIVERY) delivery_mode?: string | null;
+  @Text(1000) answer_given?: string | null;
 }
 
 export class TestPricesDto {
@@ -198,6 +251,13 @@ export const CATEGORY_DTOS: Record<Category, new () => object> = {
   book_appointment: BookAppointmentDto,
   reschedule_appointment: RescheduleAppointmentDto,
   cancel_appointment: CancelAppointmentDto,
+  prescription_copy: PrescriptionCopyDto,
+  test_results: TestResultsDto,
+  medical_certificate: MedicalCertificateDto,
+  repeat_prescription: RepeatPrescriptionDto,
+  billing_insurance: BillingInsuranceDto,
+  registration: RegistrationDto,
+  pharmacy_request: PharmacyRequestDto,
   test_prices: TestPricesDto,
   hospital_timings: HospitalTimingsDto,
   jobs: JobsDto,
@@ -260,11 +320,19 @@ export async function validateEdit(category: string, body: unknown): Promise<{ v
   return { value };
 }
 
-const APPOINTMENT = ['book_appointment', 'reschedule_appointment', 'cancel_appointment'];
+// Appointments and records need the date of birth: records are released only to the verified patient.
+const APPOINTMENT = ['book_appointment', 'reschedule_appointment', 'cancel_appointment', 'registration', 'prescription_copy', 'test_results', 'medical_certificate', 'repeat_prescription'];
 export const REQUIRED_DETAILS: Record<Category, string[]> = {
   book_appointment: ['symptoms', 'preferred_date', 'preferred_time', 'branch_state', 'branch_city'],
   reschedule_appointment: ['existing_date', 'new_preferred_date', 'branch_state', 'branch_city'],
   cancel_appointment: ['existing_date', 'branch_state', 'branch_city'],
+  prescription_copy: ['document', 'department_or_doctor'],
+  test_results: ['tests_asked'],
+  medical_certificate: ['certificate_type', 'illness_from_date'],
+  repeat_prescription: ['medicines', 'department_or_doctor'],
+  billing_insurance: ['question'],
+  registration: ['branch_state', 'branch_city'],
+  pharmacy_request: ['medicines'],
   test_prices: ['tests_asked'],
   hospital_timings: ['asked_about'],
   jobs: ['role_interested'],
@@ -288,6 +356,8 @@ export async function completenessErrors(
   const d = payload.category_details ?? {};
   const patientKeys = ['full_name', 'mobile_number', ...(APPOINTMENT.includes(category) ? ['date_of_birth'] : [])];
   for (const k of patientKeys) if (empty(p[k])) errors[`patient_details.${k}`] ??= 'required to submit';
-  for (const k of REQUIRED_DETAILS[category as Category] ?? []) if (empty(d[k])) errors[`category_details.${k}`] ??= 'required to submit';
+  // Symptoms are asked only for a consultation, not for a check-up package, a test or a vaccination.
+  const notNeeded = category === 'book_appointment' && d.appointment_type && d.appointment_type !== 'opd_consultation' ? ['symptoms'] : [];
+  for (const k of REQUIRED_DETAILS[category as Category] ?? []) if (!notNeeded.includes(k) && empty(d[k])) errors[`category_details.${k}`] ??= 'required to submit';
   return errors;
 }

@@ -4,6 +4,7 @@ x-livekit: &livekit
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+  SIP_OUTBOUND_TRUNK_ID: ${SIP_OUTBOUND_TRUNK_ID:-}
 
 services:
   postgres:
@@ -45,6 +46,13 @@ services:
       TELEMETRY_RETENTION_SECONDS: ${TELEMETRY_RETENTION_SECONDS:-604800}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: "4000"
+      <<: *livekit
+      LIVEKIT_AGENT_NAME: veda
+      WISPR_API_KEY: ${WISPR_API_KEY:-}
+      PLIVO_WEBHOOK_KEY: ${PLIVO_WEBHOOK_KEY:-}
+      PARTNER_HOSPITALS: ${PARTNER_HOSPITALS:-}
+      COST_PER_MINUTE_INR: ${COST_PER_MINUTE_INR:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
     ports:
       - "4000:4000"
     depends_on:
@@ -59,10 +67,11 @@ services:
       dockerfile: web/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_TYPEKIT_ID: ${NEXT_PUBLIC_TYPEKIT_ID:-}
+        NEXT_PUBLIC_DEMO_PHONE: ${NEXT_PUBLIC_DEMO_PHONE:-}
     environment:
       <<: *livekit
       LIVEKIT_AGENT_NAME: veda
-      DEMO_VIDEO_URL: ${DEMO_VIDEO_URL:-https://www.youtube.com/watch?v=PIqTsxMisb0}
     ports:
       - "3000:3000"
     depends_on:
@@ -87,10 +96,14 @@ services:
       OPENAI_GPT41_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_INPUT_PRICE_PER_1M:-2.00}
       OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M: ${OPENAI_GPT41_CACHED_INPUT_PRICE_PER_1M:-0.50}
       OPENAI_GPT41_OUTPUT_PRICE_PER_1M: ${OPENAI_GPT41_OUTPUT_PRICE_PER_1M:-8.00}
+      RECEPTION_PHONE: ${RECEPTION_PHONE:-}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
     ports:
       - "8081:8081"
     volumes:
       - ./knowledge_base:/app/knowledge_base:ro
+      - agent_spool:/app/spool # calls the API could not take yet; sent again on the next call
     depends_on:
       - api
 
@@ -107,5 +120,6 @@ services:
       - api
 
 volumes:
+  agent_spool:
   pgdata:
   redisdata:
