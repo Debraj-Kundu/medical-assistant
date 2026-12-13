@@ -349,22 +349,14 @@ class VedaAgent(CoreAgent):
         Args:
             reason: Why, in a few English words, e.g. "asked for a person about an insurance claim".
         """
-        s = self.state
-        s.is_transferred = True
-        s.transfer_reason = reason[:1000]
-        if s.copilot:
-            s.copilot.set_flag(transferred=True, transfer_reason=s.transfer_reason)
-        session = ctx.session
-        if not (SIP_TRUNK_ID and RECEPTION_PHONE):
-            session.say(s.line("callback"), allow_interruptions=False).add_done_callback(lambda _: session.shutdown())
-            return None
-        asyncio.create_task(warm_transfer(session, s))
+        hand_to_reception(ctx.session, self.state, reason)
         return None
 
     @function_tool
     async def note_unclear(self, ctx: RunContext) -> str | None:
-        """Call this every time you cannot understand what the caller said or wants (unclear words, no clear request,
-        they say you misunderstood). On the third time the caller is passed to reception."""
+        """Call this every time you cannot understand what the caller said or wants: slurred or mumbled speech, a
+        breaking or cutting line, heavy noise, distorted audio, words that make no sense here, no clear request, or
+        they say you misunderstood. Never guess. On the third time in a row the caller is passed to reception."""
         self.state.unclear += 1
         self.state.unclear_now = True
         if self.state.unclear >= 3:
@@ -418,6 +410,19 @@ class VedaAgent(CoreAgent):
         if self.state.copilot:
             self.state.copilot.set_flag(consent_to=hospital_name)
         return f"Consent saved. Tell the caller their records can now be seen by {hospital_name}, and they can withdraw it any time."
+
+
+def hand_to_reception(session: AgentSession, s: CallState, reason: str) -> None:
+    """Pass the caller to a person at reception (a warm transfer on phone calls). Without a reception line set up,
+    promise a call-back and end the call. Used by the transfer_to_reception tool and by the unclear-audio check in main.py."""
+    s.is_transferred = True
+    s.transfer_reason = reason[:1000]
+    if s.copilot:
+        s.copilot.set_flag(transferred=True, transfer_reason=s.transfer_reason)
+    if not (SIP_TRUNK_ID and RECEPTION_PHONE):
+        session.say(s.line("callback"), allow_interruptions=False).add_done_callback(lambda _: session.shutdown())
+        return
+    asyncio.create_task(warm_transfer(session, s))
 
 
 async def warm_transfer(session: AgentSession, s: CallState) -> None:
