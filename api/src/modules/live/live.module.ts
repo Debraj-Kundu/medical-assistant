@@ -54,7 +54,8 @@ export class LiveController {
   @Post(':room')
   @HttpCode(200)
   update(@Param('room') room: string, @Body() body: Record<string, unknown>) {
-    if (!/^[\w+-]{1,200}$/.test(room)) // phone rooms carry the caller's +91 number throw new BadRequestException('bad room');
+    // Phone rooms carry the caller's +91 number, hence the "+".
+    if (!/^[\w+-]{1,200}$/.test(room)) throw new BadRequestException('bad room');
     this.live.update(room, body);
     return { ok: true };
   }
