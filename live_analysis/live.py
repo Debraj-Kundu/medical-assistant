@@ -18,9 +18,10 @@ MODEL = os.getenv("LIVE_EXTRACT_MODEL", "gpt-4.1-mini")
 PROMPT = """\
 You fill a hospital front-desk form live from a voice call transcript (English, Hindi or Hinglish). Today is {today}.
 Return JSON with these keys, in English, null when not said yet. Never guess.
-full_name, mobile_number (digits as said), date_of_birth (YYYY-MM-DD or null), age, gender, is_self (true/false/null), relationship,
+full_name, mobile_number (digits as said), date_of_birth (YYYY-MM-DD or null), age, gender, height_cm (number; convert feet/inches, null if not known), weight_kg (number; convert pounds, null if not known), is_self (true/false/null), relationship,
 intents (list from: book_appointment, reschedule_appointment, cancel_appointment, test_prices, hospital_timings, jobs, general_enquiry, follow_up),
-symptoms, duration, department_or_doctor, preferred_date (YYYY-MM-DD), preferred_time (HH:MM 24h), branch_state, branch_city,
+symptoms, duration, department_or_doctor, preferred_date (YYYY-MM-DD), preferred_time (HH:MM 24h; for "earliest" use the day and time
+the assistant offered), branch_state (from the city if only a city is said: Delhi -> Delhi, Bengaluru -> Karnataka), branch_city,
 red_flag (short text or null), notes (one short line: what the caller wants right now)."""
 
 

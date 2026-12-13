@@ -5,10 +5,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, Call, label, LiveCall, Row, timeAgo } from '@/lib/api';
 import { StatusChip } from '@/components/Inbox';
 import TalkButton from '@/components/TalkButton';
-import { Empty, Icon, PageHeader, Pill, Wave } from '@/components/ui';
+import { CardSkeleton, Empty, Icon, ListSkeleton, PageHeader, Pill, Wave } from '@/components/ui';
 
 const FIELDS: [string, string][] = [
-  ['full_name', 'Name'], ['mobile_number', 'Mobile'], ['date_of_birth', 'Date of birth'], ['age', 'Age'], ['gender', 'Gender'],
+  ['full_name', 'Name'], ['mobile_number', 'Mobile'], ['date_of_birth', 'Date of birth'], ['age', 'Age'], ['gender', 'Gender'], ['height_cm', 'Height (cm)'], ['weight_kg', 'Weight (kg)'],
   ['relationship', 'Calling for'], ['symptoms', 'Symptoms'], ['duration', 'Since'], ['department_or_doctor', 'Department / doctor'],
   ['preferred_date', 'Preferred date'], ['preferred_time', 'Preferred time'], ['branch_city', 'Branch city'],
 ];
@@ -18,6 +18,7 @@ const KIND: Record<string, string> = { intake: 'Incoming call', callback: 'Misse
 export default function Live() {
   const [calls, setCalls] = useState<LiveCall[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
+  const [loadingRecent, setLoadingRecent] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
@@ -29,7 +30,7 @@ export default function Live() {
   }, []);
 
   useEffect(() => {
-    const load = () => api<Row[]>('/v1/enquiries').then(setRows).catch(() => {});
+    const load = () => api<Row[]>('/v1/enquiries').then(setRows).catch(() => {}).finally(() => setLoadingRecent(false));
     load();
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
@@ -85,34 +86,40 @@ export default function Live() {
         <div className="mt-12 flex items-center gap-3">
           <h2 className="text-lg font-semibold">Recent calls</h2>
           <span className="text-sm text-muted-foreground">{recent.length} latest</span>
-          <Link href="/enquiries" className="ml-auto text-sm font-semibold text-primary hover:underline">All enquiries →</Link>
+          <Link href="/admin/enquiries" className="ml-auto text-sm font-semibold text-primary hover:underline">All enquiries →</Link>
         </div>
         <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
           <ul className="overflow-hidden rounded-2xl border border-border bg-white">
-            {recent.map((r) => (
-              <li key={r.call_id} className="border-b border-border last:border-0">
-                <button onClick={() => setOpen(open === r.call_id ? null : r.call_id)}
-                  className={`flex w-full items-center gap-4 px-5 py-4 text-left transition-colors ${open === r.call_id ? 'bg-muted' : 'hover:bg-muted/50'}`}>
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${r.is_urgent ? 'bg-destructive text-white' : r.section === 'transferred' ? 'bg-info/10 text-info' : 'bg-accent/60 text-forest'}`}>
-                    <Icon name={r.is_urgent ? 'alert' : 'phone'} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate font-semibold">{r.patient_name ?? (r.status === 'analysing' ? 'New call' : 'Unknown caller')}</span>
-                      {r.is_urgent && <Pill tone="danger" dot>Urgent</Pill>}
-                      {r.section === 'transferred' && <Pill tone="info">Transferred</Pill>}
-                      {r.section === 'disconnected' && <Pill>Disconnected</Pill>}
-                    </span>
-                    <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {r.cats.length ? r.cats.map(label).join(' · ') : 'No enquiry yet'}{r.language ? ` · ${r.language.toUpperCase()}` : ''}
-                    </span>
-                  </span>
-                  <StatusChip status={r.status} />
-                  <span className="w-16 shrink-0 text-right text-xs text-muted-foreground">{timeAgo(r.created_at)}</span>
-                </button>
-              </li>
-            ))}
-            {!recent.length && <li className="p-6 text-sm text-muted-foreground">No calls on record yet.</li>}
+            {loadingRecent ? (
+              <li className="px-5 py-2"><ListSkeleton rows={6} /></li>
+            ) : (
+              <>
+                {recent.map((r) => (
+                  <li key={r.call_id} className="border-b border-border last:border-0">
+                    <button onClick={() => setOpen(open === r.call_id ? null : r.call_id)}
+                      className={`flex w-full items-center gap-4 px-5 py-4 text-left transition-colors ${open === r.call_id ? 'bg-muted' : 'hover:bg-muted/50'}`}>
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${r.is_urgent ? 'bg-destructive text-white' : r.section === 'transferred' ? 'bg-info/10 text-info' : 'bg-accent/60 text-forest'}`}>
+                        <Icon name={r.is_urgent ? 'alert' : 'phone'} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-semibold">{r.patient_name ?? (r.status === 'analysing' ? 'New call' : 'Unknown caller')}</span>
+                          {r.is_urgent && <Pill tone="danger" dot>Urgent</Pill>}
+                          {r.section === 'transferred' && <Pill tone="info">Transferred</Pill>}
+                          {r.section === 'disconnected' && <Pill>Disconnected</Pill>}
+                        </span>
+                        <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                          {r.cats.length ? r.cats.map(label).join(' · ') : 'No enquiry yet'}{r.language ? ` · ${r.language.toUpperCase()}` : ''}
+                        </span>
+                      </span>
+                      <StatusChip status={r.status} />
+                      <span className="w-16 shrink-0 text-right text-xs text-muted-foreground">{timeAgo(r.created_at)}</span>
+                    </button>
+                  </li>
+                ))}
+                {!recent.length && <li className="p-6 text-sm text-muted-foreground">No calls on record yet.</li>}
+              </>
+            )}
           </ul>
           <div className="lg:sticky lg:top-6 lg:self-start">
             {open ? <CallPreview id={open} /> : (
@@ -128,7 +135,7 @@ export default function Live() {
 function CallPreview({ id }: { id: string }) {
   const [call, setCall] = useState<Call | null>(null);
   useEffect(() => { setCall(null); api<Call>(`/v1/calls/${id}`).then(setCall).catch(() => {}); }, [id]);
-  if (!call) return <div className="h-64 animate-pulse rounded-2xl bg-muted" />;
+  if (!call) return <CardSkeleton lines={5} />;
   const p = call.patient_details ?? call.ai_patient_details ?? {};
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-white">
@@ -147,7 +154,7 @@ function CallPreview({ id }: { id: string }) {
             </li>
           ))}
         </ol>
-        <Link href="/enquiries" className="btn-ghost w-full">Open in Enquiries</Link>
+        <Link href="/admin/enquiries" className="btn-ghost w-full">Open in Enquiries</Link>
       </div>
     </div>
   );

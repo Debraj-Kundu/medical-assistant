@@ -256,7 +256,8 @@ async def entrypoint(ctx: JobContext) -> None:
     # Deliver any call saved while the API was down. Keep a reference so the task is not garbage-collected.
     _background.add(t := asyncio.create_task(spool.flush(_send_spooled)))
     t.add_done_callback(_background.discard)
-    today = datetime.now(IST).strftime("%A, %d %B %Y")
+    # With the time, so "earliest" and "today" can be worked out against OPD hours.
+    today = datetime.now(IST).strftime("%A, %d %B %Y, %I:%M %p")
     try:
         messages, kb = await asyncio.gather(load_messages(), load_knowledge_base())
     except Exception as error:

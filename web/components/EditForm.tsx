@@ -33,6 +33,8 @@ export default function EditForm({ enquiryId, category, patient, payload, errors
     full_name: str(patient.full_name),
     date_of_birth: str(patient.date_of_birth),
     gender: str(patient.gender),
+    height_cm: str(patient.height_cm),
+    weight_kg: str(patient.weight_kg),
     mobile_number: str(patient.mobile_number),
     is_self: patient.is_self !== false,
     relationship: str(patient.relationship),
@@ -119,6 +121,12 @@ export default function EditForm({ enquiryId, category, patient, payload, errors
             <option value="">—</option>
             {GENDERS.map((g) => <option key={g} value={g}>{label(g)}</option>)}
           </select>
+        </Field>
+        <Field name="height_(cm)" error={err('patient_details.height_cm')} hot={hot.has('patient_details.height_cm')}>
+          <input type="number" inputMode="decimal" min={30} max={250} step="any" value={p.height_cm} onChange={(e) => setP({ ...p, height_cm: e.target.value })} />
+        </Field>
+        <Field name="weight_(kg)" error={err('patient_details.weight_kg')} hot={hot.has('patient_details.weight_kg')}>
+          <input type="number" inputMode="decimal" min={1} max={300} step="any" value={p.weight_kg} onChange={(e) => setP({ ...p, weight_kg: e.target.value })} />
         </Field>
         <Field name="mobile_number" error={err('patient_details.mobile_number')} hot={hot.has('patient_details.mobile_number')}>
           <input inputMode="numeric" value={p.mobile_number} maxLength={16} pattern="[+0-9 \-]{10,16}" title="10-digit Indian mobile number"

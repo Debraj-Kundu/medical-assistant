@@ -43,6 +43,8 @@ class Patient(BaseModel):
     full_name: Optional[str]
     date_of_birth: Optional[str] = Field(description="YYYY-MM-DD, or null if not given")
     gender: Optional[Literal["male", "female", "other", "prefer_not_to_say"]]
+    height_cm: Optional[float] = Field(description="in centimetres; convert feet and inches; an approximate figure is fine; null if not given")
+    weight_kg: Optional[float] = Field(description="in kilograms; convert pounds; an approximate figure is fine; null if not given")
     mobile_number: Optional[str] = Field(description="digits only, exactly as said")
     is_self: Optional[bool] = Field(description="true if the caller is the patient")
     relationship: Optional[str] = Field(description="caller's relationship to the patient when is_self is false")

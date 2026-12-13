@@ -14,7 +14,7 @@ export type SubmissionInput = {
   hospitalName: string;
 };
 
-const PATIENT_KEYS = ['full_name', 'date_of_birth', 'gender', 'mobile_number', 'is_self', 'relationship'];
+const PATIENT_KEYS = ['full_name', 'date_of_birth', 'gender', 'height_cm', 'weight_kg', 'mobile_number', 'is_self', 'relationship'];
 
 export function buildSubmission(i: SubmissionInput) {
   const patient = Object.fromEntries(PATIENT_KEYS.map((k) => [k, i.patient?.[k] ?? null]));

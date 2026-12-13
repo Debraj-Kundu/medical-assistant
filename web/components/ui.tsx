@@ -48,13 +48,63 @@ export function Card({ title, action, children, className = '', pad = true }: { 
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'lime' | 'danger' | 'forest' }) {
-  const ring = tone === 'lime' ? 'bg-accent/40 border-[#b5e48a]' : tone === 'danger' ? 'bg-destructive/5 border-destructive/25' : tone === 'forest' ? 'bg-forest text-white border-forest' : 'bg-card border-border';
+export function Skeleton({ className = '', dark = false }: { className?: string; dark?: boolean }) {
+  return <span aria-hidden className={`block rounded-lg ${dark ? 'shimmer-dark' : 'shimmer'} ${className}`} />;
+}
+
+export function ListSkeleton({ rows = 5, compact = false }: { rows?: number; compact?: boolean }) {
   return (
-    <div className={`rounded-2xl border p-4 ${ring}`}>
-      <div className={`text-xs font-medium ${tone === 'forest' ? 'text-white/60' : 'text-muted-foreground'}`}>{label}</div>
-      <div className="mt-1.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums">{value}</div>
-      {hint && <div className={`mt-1.5 text-xs ${tone === 'forest' ? 'text-white/60' : 'text-muted-foreground'}`}>{hint}</div>}
+    <div className="divide-y divide-border" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className={`flex items-center gap-3 ${compact ? 'py-2.5' : 'py-3.5'}`}>
+          <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-2/5" />
+            <Skeleton className="h-3 w-3/5" />
+          </div>
+          <Skeleton className="h-5 w-14 shrink-0 rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function CardSkeleton({ lines = 3, className = '' }: { lines?: number; className?: string }) {
+  return (
+    <div className={`rounded-2xl border border-border bg-white p-5 ${className}`} aria-busy="true" aria-label="Loading">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="h-3 w-1/3" />
+        </div>
+        <Skeleton className="h-5 w-16 shrink-0 rounded-full" />
+      </div>
+      {lines > 0 && (
+        <div className="mt-4 space-y-2">
+          {Array.from({ length: lines }).map((_, i) => (
+            <Skeleton key={i} className={`h-3 ${i === lines - 1 ? 'w-3/5' : 'w-full'}`} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Stat({ label, value, hint, tone, loading }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'lime' | 'danger' | 'forest'; loading?: boolean }) {
+  const ring = tone === 'lime' ? 'bg-accent/40 border-[#b5e48a]' : tone === 'danger' ? 'bg-destructive/5 border-destructive/25' : tone === 'forest' ? 'bg-forest text-white border-forest' : 'bg-card border-border';
+  const dark = tone === 'forest';
+  return (
+    <div className={`rounded-2xl border p-4 ${ring}`} aria-busy={loading || undefined}>
+      <div className={`text-xs font-medium ${dark ? 'text-white/60' : 'text-muted-foreground'}`}>{label}</div>
+      <div className="mt-1.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums">
+        {loading ? <Skeleton dark={dark} className="h-7 w-20" /> : <span className="fade-in">{value}</span>}
+      </div>
+      {hint && (
+        <div className={`mt-1.5 text-xs ${dark ? 'text-white/60' : 'text-muted-foreground'}`}>
+          {loading ? <Skeleton dark={dark} className="mt-1 h-3 w-28" /> : hint}
+        </div>
+      )}
     </div>
   );
 }
