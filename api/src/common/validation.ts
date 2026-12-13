@@ -7,6 +7,9 @@ import {
   IsIn,
   IsObject,
   IsOptional,
+  Max,
+  Min,
+  IsNumber,
   IsString,
   Length,
   Matches,
@@ -111,6 +114,13 @@ const OptionalClean = () => (target: object, key: string) => {
   IsOptional()(target, key);
 };
 
+/** An optional number from a form: blank means not known (null); "170" becomes 170. */
+const Measure = () => (target: object, key: string) => {
+  Transform(({ value }) => (value === '' || value === null || value === undefined ? null : typeof value === 'string' ? Number(value) : value))(target, key);
+  IsOptional()(target, key);
+  IsNumber({}, { message: 'must be a number' })(target, key);
+};
+
 export class PatientDetailsDto {
   @Text(100, 2) @Matches(NAME, { message: 'may only contain letters, spaces and . \' -' })
   full_name?: string | null;
@@ -120,6 +130,12 @@ export class PatientDetailsDto {
 
   @OptionalClean() @IsIn(GENDERS, { message: `must be one of ${GENDERS.join(', ')}` })
   gender?: string | null;
+
+  @Measure() @Min(30, { message: 'must be 30–250 cm' }) @Max(250, { message: 'must be 30–250 cm' })
+  height_cm?: number | null;
+
+  @Measure() @Min(1, { message: 'must be 1–300 kg' }) @Max(300, { message: 'must be 1–300 kg' })
+  weight_kg?: number | null;
 
   @Transform(({ value }) => {
     if (typeof value !== 'string') return value;

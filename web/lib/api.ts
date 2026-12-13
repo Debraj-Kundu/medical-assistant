@@ -46,6 +46,8 @@ export type Patient = {
   full_name?: string | null;
   date_of_birth?: string | null;
   gender?: string | null;
+  height_cm?: number | null;
+  weight_kg?: number | null;
   mobile_number?: string | null;
   is_self?: boolean | null;
   relationship?: string | null;

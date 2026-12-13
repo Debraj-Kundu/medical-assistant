@@ -206,6 +206,7 @@ function Overview({ category, patient, payload }: { category: string; patient: P
       <Section title="Patient details">
         <Fields data={[
           ['full_name', patient.full_name], ['date_of_birth', patient.date_of_birth], ['gender', label(patient.gender)],
+          ['height', patient.height_cm ? `${patient.height_cm} cm` : null], ['weight', patient.weight_kg ? `${patient.weight_kg} kg` : null],
           ['mobile_number', patient.mobile_number], ['caller_is_patient', patient.is_self ?? true], ['relationship', patient.relationship],
         ]} />
       </Section>
