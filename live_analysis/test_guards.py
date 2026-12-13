@@ -79,6 +79,29 @@ class Escalation(unittest.IsolatedAsyncioTestCase):
         await a.note_unclear(None)
         self.assertEqual(len(moved), 1)
 
+    async def test_reception_without_phone_line_promises_call_back(self):
+        # Used by note_unclear and by the unclear-audio check (main.py). With no reception line: call-back, then hang up.
+        a, st = make()
+        said, ended = [], []
+
+        class Handle:
+            def add_done_callback(self, fn):
+                fn(self)
+
+        class Session:
+            def say(self, text, allow_interruptions=True):
+                said.append(text)
+                return Handle()
+
+            def shutdown(self):
+                ended.append(True)
+        agents.SIP_TRUNK_ID, agents.RECEPTION_PHONE = "", ""
+        agents.hand_to_reception(Session(), st, "could not understand the caller after three tries (unclear audio or bad line)")
+        self.assertTrue(st.is_transferred)
+        self.assertIn("unclear audio", st.transfer_reason)
+        self.assertEqual(said, [st.line("callback")])
+        self.assertEqual(ended, [True])
+
     async def test_no_hang_up_on_unclear_caller(self):
         a, st = make()
         moved = []

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 import logging
 import os
 import sys
@@ -17,7 +18,7 @@ import backend
 import redflags
 import keys
 import spool
-from agents import (CAMPAIGN_TAGS, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
+from agents import (CAMPAIGN_TAGS, VedaAgent, hand_to_reception, LANGUAGE_NAMES, RECEPTION_PHONE, CallState, CampaignAgent, FollowUpAgent, IntakeAgent, InterpreterAgent, ScheduleNoticeAgent, SIP_TRUNK_ID,
                     returning_greeting, clean, last_language, warm_transfer,
                     trigger_emergency)
 from live import LiveCopilot
@@ -32,6 +33,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Silence check-ins: the first ask after this many seconds of silence, then the wait after each of the 3 asks.
 SILENCE_FIRST = 10.0
 SILENCE_WAITS = (10, 8, 5)
+# Unclear audio: the caller spoke at least this long but no usable words came through (bad line, distortion,
+# slurred speech). Counted with note_unclear; the third try in a row goes to reception.
+UNCLEAR_MIN_SPEECH = 0.8
+UNCLEAR_WAIT = 2.0
 
 # Cartesia sonic-3 voices, one per language (Indian-accented). Our "od" is Cartesia's "or"; Odia uses the Punjabi
 # voice (sonic-3 voices speak any of their languages).
@@ -371,6 +376,8 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("user_input_transcribed")
     def on_transcript(event: UserInputTranscribedEvent) -> None:
+        if any(c.isalnum() for c in event.transcript):
+            heard["words_at"] = time.monotonic()  # real words, even partial ones: the unclear-audio check stands down
         if not event.is_final:
             return
         language = last_language(event.transcript, (event.language or "").split("-")[0])
@@ -439,9 +446,31 @@ async def entrypoint(ctx: JobContext) -> None:
             await backend.post("/v1/telephony/silence-callback", {"phone": state.caller_phone, "name": name or None, "language": state.language})
         session.shutdown()
 
+    heard = {"words_at": 0.0, "spoke_at": 0.0}
+
+    async def check_unclear(spoke_at: float) -> None:
+        """The caller spoke but no words came through: ask them to repeat; the third time in a row, reception."""
+        await asyncio.sleep(UNCLEAR_WAIT)
+        if heard["words_at"] >= spoke_at or state.is_transferred or not isinstance(session.current_agent, VedaAgent):
+            return
+        state.unclear += 1
+        log.info("unclear audio: caller spoke but no words came through (%d in a row)", state.unclear)
+        if state.copilot:
+            state.copilot.add_line("user", "(unclear audio)")
+        if state.unclear >= 3:
+            hand_to_reception(session, state, "could not understand the caller after three tries (unclear audio or bad line)")
+            return
+        session.generate_reply(instructions=in_language(
+            "Sorry, the line is not clear and I could not hear that properly. Could you please say it again, a little slowly?"))
+
     @session.on("user_state_changed")
     def on_user_state(event) -> None:
+        if event.old_state == "speaking" and kind != "interpreter" and heard["spoke_at"] \
+                and time.monotonic() - heard["spoke_at"] >= UNCLEAR_MIN_SPEECH:
+            asyncio.create_task(check_unclear(heard["spoke_at"]))
         if event.new_state == "speaking":
+            # Only while Veda is quiet: noise or Veda's own echo during her reply must not count as a try.
+            heard["spoke_at"] = time.monotonic() if session.agent_state != "speaking" else 0.0
             if silence["task"] and not silence["task"].done():
                 silence["task"].cancel()  # the caller is back: start the count again next time
             silence["task"] = None
