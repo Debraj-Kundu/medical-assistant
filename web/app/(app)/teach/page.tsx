@@ -41,11 +41,11 @@ export default function TeachPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] p-8">
+      <div className="p-6">
         <PageHeader eyebrow="Knowledge" title="Teach Veda"
           description="Questions callers asked that Veda could not answer yet. Personal questions are filtered out. Type the answer once and every next call uses it." />
         {error && <p className="mt-6 rounded-2xl bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <Card title={<span className="flex items-center gap-2">Teach Veda <Pill tone="lime">{open.length} open</Pill></span>}
             action={<span className="text-xs text-muted-foreground">Most asked first</span>}>
             <p className="-mt-1 mb-4 text-sm text-muted-foreground">Questions callers asked that Veda could not answer. Type the answer once and every next call uses it.</p>

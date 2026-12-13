@@ -2,13 +2,17 @@
 
 import { api, timeAgo } from '@/lib/api';
 import { useEffect, useState } from 'react';
+import { LANG } from './Filters';
 import { Bars, C, ChartCard, Donut, HBars, Heatmap, Legend, LineChart, Sankey, URGENT } from './charts';
 
 type D = { label: string; value: number; sub?: string };
-export type Range = '24h' | '7d' | '30d' | '12m';
+export type Range = '24h' | '7d' | '30d' | '12m' | 'custom';
+/** The chosen period: a preset, or custom From–To dates (YYYY-MM-DD, India time, both days included). */
+export type Period = { range: Range; from: string; to: string };
+export const periodQuery = (p: Period) => `range=${p.range}${p.range === 'custom' ? `&from=${p.from}&to=${p.to}` : ''}`;
 export type Tab = 'operations' | 'patients' | 'clinical';
 type A = {
-  range: Range; refreshed_at: string; buckets: string[];
+  range: Range; from: string | null; to: string | null; refreshed_at: string; buckets: string[];
   operations: {
     kpi: { calls: number; outbound: number; avg_seconds: number; admin_pct: number; medical_pct: number; admin: number; medical: number; peak: { day: string; band: string; calls: number } | null; solo_pct: number };
     over_time: Record<string, any>[]; heatmap: { days: string[]; bands: string[]; cells: number[][] }; duration: D[];
@@ -25,8 +29,10 @@ type A = {
   };
 };
 
-const RANGE_TEXT: Record<Range, string> = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', '12m': 'last 12 months' };
-const LANG: Record<string, string> = { en: 'English', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam', mr: 'Marathi', gu: 'Gujarati', pa: 'Punjabi', od: 'Odia', mixed: 'Hinglish / mixed', unknown: 'Not detected' };
+const RANGE_TEXT: Record<Exclude<Range, 'custom'>, string> = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', '12m': 'last 12 months' };
+const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const rangeText = (a: Pick<A, 'range' | 'from' | 'to'>) =>
+  a.range === 'custom' && a.from && a.to ? (a.from === a.to ? fmtDay(a.from) : `${fmtDay(a.from)} – ${fmtDay(a.to)}`) : RANGE_TEXT[a.range as Exclude<Range, 'custom'>] ?? RANGE_TEXT['30d'];
 const sum = (d: D[]) => d.reduce((s, x) => s + x.value, 0);
 const mins = (s: number) => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 
@@ -41,13 +47,38 @@ function Kpi({ label, value, hint, tone }: { label: string; value: React.ReactNo
   );
 }
 
-export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** Today, as a one-day custom period: Insights opens on it. */
+export const todayPeriod = (): Period => { const t = todayIst(); return { range: 'custom', from: t, to: t }; };
+const isToday = (p: Period) => p.range === 'custom' && p.from === todayIst() && p.to === todayIst();
+
+export function RangePicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const today = todayIst();
   return (
-    <div className="flex rounded-full border border-border bg-white p-1 text-xs font-semibold" role="group" aria-label="Date range">
-      {(['24h', '7d', '30d', '12m'] as Range[]).map((r) => (
-        <button key={r} onClick={() => onChange(r)} aria-pressed={value === r}
-          className={`rounded-full px-3 py-1.5 uppercase transition ${value === r ? 'bg-forest text-white' : 'text-muted-foreground hover:text-foreground'}`}>{r === '12m' ? '12 months' : r}</button>
-      ))}
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex rounded-full border border-[#a9b8a2] bg-white p-1 text-xs font-semibold shadow-[0_1px_2px_rgb(15_31_16/.08)]" role="group" aria-label="Date range">
+        <button aria-pressed={isToday(value)} onClick={() => onChange(todayPeriod())}
+          className={`rounded-full px-3 py-1.5 transition ${isToday(value) ? 'bg-forest text-white' : 'text-muted-foreground hover:text-foreground'}`}>Today</button>
+        {(['24h', '7d', '30d', '12m', 'custom'] as Range[]).map((r) => (
+          <button key={r} aria-pressed={value.range === r && !isToday(value)}
+            onClick={() => onChange(r === 'custom'
+              ? isToday(value) ? { range: r, from: new Date(Date.parse(today) - 6 * 86_400_000).toISOString().slice(0, 10), to: today } : { range: r, from: value.from || new Date(Date.parse(today) - 29 * 86_400_000).toISOString().slice(0, 10), to: value.to || today }
+              : { ...value, range: r })}
+            className={`rounded-full px-3 py-1.5 transition ${r === 'custom' ? '' : 'uppercase'} ${value.range === r && !isToday(value) ? 'bg-forest text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+            {r === '12m' ? '12 months' : r === 'custom' ? 'Custom' : r}
+          </button>
+        ))}
+      </div>
+      {value.range === 'custom' && !isToday(value) && (
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <input type="date" className="filter-control filter-active" aria-label="From date" value={value.from} max={value.to || today}
+            onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} />
+          to
+          <input type="date" className="filter-control filter-active" aria-label="To date" value={value.to} min={value.from} max={today}
+            onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} />
+        </span>
+      )}
     </div>
   );
 }
@@ -68,11 +99,12 @@ function findings(a: A) {
 }
 
 /** Overview body: findings, the trend, how calls ended, the journey and top demand. */
-export function OverviewMore({ range, Icon }: { range: Range; Icon: (p: { name: string; className?: string }) => React.ReactNode }) {
+export function OverviewMore({ period, Icon }: { period: Period; Icon: (p: { name: string; className?: string }) => React.ReactNode }) {
   const [a, setA] = useState<A | null>(null);
-  useEffect(() => { api<A>(`/v1/insights/analytics?range=${range}`).then(setA).catch(() => {}); }, [range]);
+  const q = periodQuery(period);
+  useEffect(() => { api<A>(`/v1/insights/analytics?${q}`).then(setA).catch(() => {}); }, [q]);
   if (!a) return <div className="mt-6 h-64 animate-pulse rounded-2xl bg-muted" />;
-  const o = a.operations, when = RANGE_TEXT[a.range];
+  const o = a.operations, when = rangeText(a);
   const f = findings(a);
   return (
     <div className="mt-6 space-y-4">
@@ -89,7 +121,7 @@ export function OverviewMore({ range, Icon }: { range: Range; Icon: (p: { name: 
           </div>
         </section>
       )}
-      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <ChartCard title="Calls over time" sub={when} empty={!o.kpi.calls && !o.kpi.outbound}>
           <div className="mb-3"><Legend items={[{ label: 'Inbound', color: C[0] }, { label: 'Outbound', color: C[1] }]} /></div>
           <LineChart data={o.over_time} series={['Inbound', 'Outbound']} height={220} />
@@ -110,20 +142,21 @@ export function OverviewMore({ range, Icon }: { range: Range; Icon: (p: { name: 
   );
 }
 
-export default function Analytics({ tab, range }: { tab: Tab; range: Range }) {
+export default function Analytics({ tab, period }: { tab: Tab; period: Period }) {
   const [a, setA] = useState<A | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const q = periodQuery(period);
   useEffect(() => {
     let live = true;
-    const load = () => api<A>(`/v1/insights/analytics?range=${range}`).then((r) => live && (setA(r), setErr(null))).catch((e) => live && setErr((e as Error).message));
+    const load = () => api<A>(`/v1/insights/analytics?${q}`).then((r) => live && (setA(r), setErr(null))).catch((e) => live && setErr((e as Error).message));
     load();
     const t = setInterval(load, 30_000);
     return () => { live = false; clearInterval(t); };
-  }, [range]);
+  }, [q]);
 
   if (err) return <p className="mt-6 rounded-2xl bg-destructive/5 p-4 text-sm text-[#a8201a]">{err}</p>;
   if (!a) return <div className="mt-6 grid gap-4 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted" />)}</div>;
-  const when = RANGE_TEXT[a.range];
+  const when = rangeText(a);
 
   return (
     <div className="mt-6 space-y-4">
@@ -152,7 +185,7 @@ function Operations({ o, when }: { o: A['operations']; when: string }) {
         <div className="mb-3"><Legend items={[{ label: 'Inbound', color: C[0] }, { label: 'Outbound (follow-ups, schedule updates)', color: C[1] }]} /></div>
         <LineChart data={o.over_time} series={['Inbound', 'Outbound']} />
       </ChartCard>
-      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <ChartCard title="Busy hours" sub="Inbound calls by day and time of day (IST) — plan reception staff here" badge={k.peak ? `Peak ${k.peak.day} ${k.peak.band} h` : undefined} empty={!k.calls}>
           <Heatmap {...o.heatmap} />
         </ChartCard>

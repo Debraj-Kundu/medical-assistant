@@ -44,8 +44,11 @@ function Nav() {
 
 function Hero() {
   return (
-    <section className="flex min-h-screen items-center pt-24 pb-12 lg:h-screen lg:min-h-[640px] lg:py-0 lg:pt-16" data-enter>
-      <Wrap className="grid items-start gap-6 lg:grid-cols-2">
+    <section className="relative isolate overflow-hidden pt-28 pb-16 lg:pt-32 lg:pb-24" data-enter>
+      {/* Soft sage glow and a faint dot grid, so the hero never reads as an empty white page. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_55%_at_85%_35%,rgb(143_209_79/.22),transparent_70%),radial-gradient(45%_45%_at_5%_90%,rgb(30_77_43/.08),transparent_70%)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 [background-image:radial-gradient(rgb(30_77_43/.12)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" />
+      <Wrap className="grid items-center gap-10 lg:grid-cols-2">
         <div className="hero-text">
           <Pill tone="lime" dot>Live on a real Indian phone line</Pill>
           <h1 className="mt-6 text-[44px] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[60px]">
@@ -132,7 +135,7 @@ function Journey() {
       ui: <div className="flex flex-wrap gap-1.5"><Pill tone="ok" dot>Recovering</Pill><Pill tone="danger" dot>Needs attention</Pill></div> },
   ];
   return (
-    <section id="journey" className="flex min-h-screen items-center bg-muted/60 py-16 lg:h-screen lg:py-0">
+    <section id="journey" className="bg-muted/60 py-16 lg:py-24">
       <Wrap>
         <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">How it works</p>
         <h2 className="mt-2 max-w-3xl text-[40px] font-semibold leading-[1.08] tracking-[-0.03em]">How a Veda call runs, from hello to follow-up.</h2>
@@ -167,7 +170,7 @@ function Features() {
     ['Meena Iyer', 'Reschedule · Cardiology', 'Ready', false],
   ];
   return (
-    <section id="features" className="flex min-h-screen items-center py-16 lg:h-screen lg:py-0">
+    <section id="features" className="py-16 lg:py-24">
       <Wrap className="grid items-start gap-6 lg:grid-cols-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">What it does</p>
@@ -220,7 +223,7 @@ function Safety() {
     ['file', 'Access log for every look-up', 'Allowed or refused, each look-up is written down.'],
   ];
   return (
-    <section id="safety" className="flex min-h-screen items-center bg-forest py-16 text-white lg:h-screen lg:py-0">
+    <section id="safety" className="bg-forest py-16 text-white lg:py-24">
       <Wrap className="grid items-start gap-6 lg:grid-cols-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.14em] text-accent">Safety</p>
@@ -257,7 +260,7 @@ function Safety() {
 function Close() {
   const lines: [string, string][] = [['தமிழ்', 'எனக்கு நாளை டாக்டர் அப்பாயின்ட்மென்ட் வேண்டும்.'], ['বাংলা', 'রক্ত পরীক্ষার দাম কত?'], ['हिन्दी', 'ओपीडी कितने बजे खुलती है?']];
   return (
-    <footer id="languages" className="closing flex min-h-screen items-center py-16 lg:h-screen lg:py-0" data-moment="letters-assemble">
+    <footer id="languages" className="closing py-16 lg:py-24" data-moment="letters-assemble">
       <Wrap className="grid items-start gap-6 lg:grid-cols-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">11 languages</p>

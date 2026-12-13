@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Call, label, Row, Section, timeAgo } from '@/lib/api';
-import { CATEGORIES } from '@/lib/fields';
+import { CATEGORIES, GENDERS } from '@/lib/fields';
 import EnquiryDetail from './EnquiryDetail';
+import { DateFilter, dateApplied, TODAY, DateRange, distinct, FilterBar, FilterSelect, inRange, LANG } from './Filters';
 import { Empty, Icon, Pill, Stat, Tone } from './ui';
 
 export type Mode = 'staff' | 'hospital';
@@ -17,6 +18,18 @@ export function StatusChip({ status }: { status: Row['status'] }) {
 export function UrgentBadge() {
   return <Pill tone="danger" dot>Urgent</Pill>;
 }
+
+const NO_FILTERS = {
+  search: '', category: '', urgent: '', language: '', state: '', city: '', status: '', type: '', missing: '',
+  gender: '', age: '', channel: '', caller: '', department: '', edited: '',
+};
+const MORE_KEYS = ['type', 'missing', 'department', 'gender', 'age', 'channel', 'caller', 'edited'] as const;
+const AGE_GROUPS = [
+  { value: 'child', label: 'Children (0–17)', test: (a: number) => a < 18 },
+  { value: 'adult', label: 'Adults (18–40)', test: (a: number) => a >= 18 && a <= 40 },
+  { value: 'middle', label: 'Middle age (41–60)', test: (a: number) => a > 40 && a <= 60 },
+  { value: 'senior', label: 'Seniors (60+)', test: (a: number) => a > 60 },
+];
 
 const rowKey = (r: Pick<Row, 'call_id' | 'enquiry_id'>) => r.enquiry_id ?? r.call_id;
 
@@ -32,20 +45,42 @@ export default function Inbox({ mode }: { mode: Mode }) {
   const [error, setError] = useState<string | null>(null);
   // The hospital only ever asks the api for submitted enquiries; Inbox and Disconnected never reach it.
   const [section, setSection] = useState<Section>(mode === 'hospital' ? 'submitted' : 'inbox');
-  const [filters, setFilters] = useState({ category: '', urgent: '', search: '' });
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [date, setDate] = useState<DateRange>(TODAY);
+  const [more, setMore] = useState(false);
   const [selected, setSelected] = useState<{ callId: string; enquiryId: string | null } | null>(null);
   const [call, setCall] = useState<Call | null>(null);
 
+  // Every filter runs in the browser on the full list, so the dropdowns always offer every value on record.
+  const [all, setAll] = useState<Row[]>([]);
   const loadRows = useCallback(async () => {
-    const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
-    if (mode === 'hospital') qs.set('section', 'submitted');
     try {
-      setRows(await api<Row[]>(`/v1/enquiries?${qs}`));
+      setAll(await api<Row[]>(`/v1/enquiries${mode === 'hospital' ? '?section=submitted' : ''}`));
       setError(null);
     } catch (e) {
       setError(`Cannot reach the api: ${(e as Error).message}`);
     }
-  }, [filters, mode]);
+  }, [mode]);
+  useEffect(() => {
+    const f = filters, q = f.search.trim().toLowerCase();
+    setRows(all.filter((r) =>
+      inRange(r.created_at, date) &&
+      (!q || `${r.patient_name ?? ''} ${r.mobile_number ?? ''} ${r.enquiry_ref ?? ''}`.toLowerCase().includes(q)) &&
+      (!f.category || r.category === f.category) &&
+      (!f.urgent || r.is_urgent === (f.urgent === 'true')) &&
+      (!f.language || (r.language ?? 'unknown') === f.language) &&
+      (!f.state || r.branch_state === f.state) &&
+      (!f.city || r.branch_city === f.city) &&
+      (!f.status || r.status === f.status) &&
+      (!f.type || r.enquiry_type === f.type) &&
+      (!f.missing || (f.missing === 'missing' ? r.missing.length > 0 : r.missing.length === 0 && r.status !== 'analysing')) &&
+      (!f.gender || r.gender === f.gender) &&
+      (!f.age || (r.age !== null && AGE_GROUPS.find((g) => g.value === f.age)!.test(r.age))) &&
+      (!f.channel || r.channel === f.channel) &&
+      (!f.caller || r.repeat === (f.caller === 'repeat')) &&
+      (!f.department || r.department === f.department) &&
+      (!f.edited || r.edited === (f.edited === 'yes'))));
+  }, [all, filters, date]);
 
   const loadCall = useCallback(async () => {
     if (selected) setCall(await api<Call>(`/v1/calls/${selected.callId}`).catch(() => null));
@@ -112,6 +147,10 @@ export default function Inbox({ mode }: { mode: Mode }) {
 
   const set = (k: keyof typeof filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setFilters({ ...filters, [k]: e.target.value });
+  const pick = (k: keyof typeof filters) => (v: string) => setFilters({ ...filters, [k]: v });
+  const applied = Object.entries(filters).filter(([k, v]) => k !== 'search' && v).length + (dateApplied(date) ? 1 : 0);
+  const moreApplied = MORE_KEYS.filter((k) => filters[k]).length;
+  const cities = distinct(all.filter((r) => !filters.state || r.branch_state === filters.state).map((r) => r.branch_city));
 
   const today = rows.filter((r) => new Date(r.created_at).toDateString() === new Date().toDateString());
   const languages = new Set(rows.map((r) => r.language).filter(Boolean)).size;
@@ -136,6 +175,15 @@ export default function Inbox({ mode }: { mode: Mode }) {
             </div>
           )}
         </div>
+        {mode === 'hospital' && (
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+            <Stat label="Enquiries received" value={rows.length} hint="checked and sent by the front desk" tone="lime" />
+            <Stat label="Appointments" value={rows.filter((r) => r.category === 'book_appointment').length} hint="to confirm with the patient" />
+            <Stat label="Urgent" value={rows.filter((r) => r.is_urgent).length} hint="red flags caught on the call" tone={rows.some((r) => r.is_urgent) ? 'danger' : undefined} />
+            <Stat label="Branches" value={new Set(rows.map((r) => r.branch_city).filter(Boolean)).size} hint={[...new Set(rows.map((r) => r.branch_city).filter(Boolean))].slice(0, 3).join(' · ') || '—'} />
+            <Stat label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
+          </div>
+        )}
         {mode === 'staff' && (
           <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
             <Stat label="Waiting to submit" value={count('inbox')} hint="ready for a check" tone="lime" />
@@ -145,24 +193,46 @@ export default function Inbox({ mode }: { mode: Mode }) {
             <Stat label="Languages heard" value={languages} hint={[...new Set(rows.map((r) => r.language).filter(Boolean))].slice(0, 4).join(' · ').toUpperCase() || '—'} />
           </div>
         )}
+        <div className="mt-4 space-y-2">
+          <FilterBar active={applied} onClear={() => { setFilters({ ...NO_FILTERS, search: filters.search }); setDate(TODAY); }} shown={rows.length} total={all.length}>
+            <DateFilter value={date} onChange={setDate} />
+            <FilterSelect label="Category" value={filters.category} onChange={pick('category')} options={CATEGORIES.map((c) => ({ value: c, label: label(c) }))} />
+            <FilterSelect label="Language" value={filters.language} onChange={pick('language')}
+              options={distinct(all.map((r) => r.language ?? 'unknown')).map((l) => ({ value: l, label: LANG[l] ?? l.toUpperCase() }))} />
+            <FilterSelect label="Hospital state" value={filters.state} onChange={(v) => setFilters({ ...filters, state: v, city: '' })} options={distinct(all.map((r) => r.branch_state))} />
+            <FilterSelect label="Hospital city" value={filters.city} onChange={pick('city')} options={cities} />
+            {mode === 'staff' && (
+              <FilterSelect label="Status" value={filters.status} onChange={pick('status')}
+                options={(['analysing', 'ready', 'edited', 'submitted', 'failed'] as const).map((v) => ({ value: v, label: label(v) }))} />
+            )}
+            <FilterSelect label="Urgency" value={filters.urgent} onChange={pick('urgent')} options={[{ value: 'true', label: 'Urgent only' }, { value: 'false', label: 'Routine only' }]} />
+            <button onClick={() => setMore(!more)} aria-expanded={more}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${more || moreApplied ? 'border-primary bg-muted text-primary' : 'border-[#a9b8a2] bg-white text-foreground hover:border-primary'}`}>
+              {more ? 'Fewer filters' : 'More filters'}{moreApplied ? ` (${moreApplied})` : ''}
+            </button>
+          </FilterBar>
+          {more && (
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterSelect label="Enquiry type" value={filters.type} onChange={pick('type')} options={distinct(all.map((r) => r.enquiry_type)).map((t) => ({ value: t, label: label(t) }))} />
+              <FilterSelect label="Details" value={filters.missing} onChange={pick('missing')} options={[{ value: 'missing', label: 'Missing details' }, { value: 'complete', label: 'All details given' }]} />
+              <FilterSelect label="Department / doctor" value={filters.department} onChange={pick('department')} options={distinct(all.map((r) => r.department))} />
+              <FilterSelect label="Gender" value={filters.gender} onChange={pick('gender')} options={GENDERS.map((g) => ({ value: g, label: label(g) }))} />
+              <FilterSelect label="Age group" value={filters.age} onChange={pick('age')} options={AGE_GROUPS} />
+              <FilterSelect label="Came by" value={filters.channel} onChange={pick('channel')} options={[{ value: 'phone', label: 'Phone call' }, { value: 'web', label: 'Website call' }]} />
+              <FilterSelect label="Caller" value={filters.caller} onChange={pick('caller')} options={[{ value: 'new', label: 'First-time caller' }, { value: 'repeat', label: 'Repeat caller' }]} />
+              {mode === 'staff' && (
+                <FilterSelect label="Checked by staff" value={filters.edited} onChange={pick('edited')} options={[{ value: 'yes', label: 'Edited by staff' }, { value: 'no', label: 'Not edited yet' }]} />
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <div className="flex min-h-0 flex-1">
       <aside className="flex w-[380px] shrink-0 flex-col border-r border-border bg-white">
         <div className="space-y-2 border-b border-border p-4">
           <div className="relative">
             <Icon name="user" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input className="!pl-9" placeholder="Search name or mobile" value={filters.search} onChange={set('search')} maxLength={100} />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <select value={filters.category} onChange={set('category')} aria-label="Category">
-              <option value="">Any category</option>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{label(c)}</option>)}
-            </select>
-            <select value={filters.urgent} onChange={set('urgent')} aria-label="Urgent">
-              <option value="">Urgent + routine</option>
-              <option value="true">Urgent only</option>
-              <option value="false">Routine only</option>
-            </select>
+            <input className="!pl-9" placeholder="Search name, mobile or ENQ number" value={filters.search} onChange={set('search')} maxLength={100} />
           </div>
         </div>
         {error && <p className="m-4 rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
