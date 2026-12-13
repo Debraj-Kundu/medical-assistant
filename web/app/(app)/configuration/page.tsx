@@ -261,6 +261,7 @@ export default function Configuration() {
               <span className="text-sm font-semibold">{label(k)}</span>
               <textarea className="mt-1" rows={k.endsWith('_name') ? 1 : 3} required maxLength={2000}
                 value={values[k] ?? ''} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
+              {k === 'off_topic_message' && <span className="mt-1 block text-xs text-muted-foreground">A guide, not a fixed line: Veda keeps this meaning but words it freshly each time, mentions what the caller asked, and steers back.</span>}
               {errors[k] && <span className="mt-1 block text-xs text-destructive">{errors[k]}</span>}
             </label>
           ))}
