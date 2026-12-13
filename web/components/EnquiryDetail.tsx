@@ -1,7 +1,9 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { api, ApiError, Call, FieldErrors, Join, label, Patient, Payload } from '@/lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { api, ApiError, Call, Consultation, FieldErrors, Join, label, Patient, Payload } from '@/lib/api';
+import { Icon } from './ui';
 import FollowupHistory from './FollowupHistory';
 import RoomCall from './RoomCall';
 import { CATEGORY_FIELDS } from '@/lib/fields';
@@ -19,6 +21,7 @@ type Props = {
 };
 
 const FOLLOWUP_CATEGORIES = ['book_appointment', 'reschedule_appointment', 'cancel_appointment'];
+const INTERPRETER_LANGS = ['en', 'hi', 'bn', 'ta', 'te', 'kn', 'ml', 'mr', 'gu', 'pa', 'od'];
 
 export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChanged, missing = [] }: Props) {
   const enquiry = call.enquiries.find((e) => e.id === enquiryId) ?? null;
@@ -36,6 +39,22 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [join, setJoin] = useState<Join | null>(null);
+  const router = useRouter();
+  const consultation = enquiry?.consultation ?? null;
+
+  // The doctor's note is written in the background after the session: refresh until it is ready.
+  useEffect(() => {
+    if (consultation?.status !== 'pending') return;
+    const t = setInterval(() => { onChanged(); }, 4000);
+    return () => clearInterval(t);
+  }, [consultation?.status, onChanged]);
+
+  // Start consulting: the interpreter opens with the patient's language from their call; ending it comes back here.
+  const consult = () => {
+    const lang = (call.language ?? '').split('-')[0];
+    const b = INTERPRETER_LANGS.includes(lang) && lang !== 'en' ? lang : 'hi';
+    router.push(`/hospital/interpreter?enquiry=${enquiry!.id}&ref=${enquiry!.enquiry_ref}&a=en&b=${b}`);
+  };
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -110,6 +129,11 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
             <button disabled={busy} onClick={submit} className="btn">Submit enquiry</button>
           </div>
         )}
+        {mode === 'hospital' && enquiry && (
+          <button onClick={consult} disabled={consultation?.status === 'pending'} className="btn ml-auto">
+            <Icon name="mic" /> {consultation?.status === 'done' ? 'Consult again' : 'Start consulting'}
+          </button>
+        )}
         {mode === 'staff' && call.analysis_status === 'failed' && (
           <button disabled={busy} onClick={retry} className="btn ml-auto">Retry analysis</button>
         )}
@@ -143,6 +167,7 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
             : 'Analysing this call. Enquiries appear here when the post-call analysis finishes.'}
         </p>
       )}
+      {consultation && <ConsultationNote c={consultation} />}
       {siblings.length > 0 && (
         <p className="mt-4 text-sm text-muted-foreground">
           Same call:{' '}
@@ -179,6 +204,69 @@ export default function EnquiryDetail({ call, enquiryId, mode, onSelect, onChang
       ))}
       {tab === 'conversation' && <Conversation call={call} />}
     </div>
+  );
+}
+
+function ConsultationNote({ c }: { c: Consultation }) {
+  if (c.status === 'pending') {
+    return (
+      <p className="mt-4 flex items-center gap-3 rounded-2xl border border-[#cfe9b4] bg-accent/25 p-4 text-sm text-forest">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-forest" />
+        Writing the consultation summary from the doctor&apos;s words…
+      </p>
+    );
+  }
+  if (c.status === 'failed') {
+    return <p className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/5 p-4 text-sm text-destructive">Consultation summary could not be written: {c.error}</p>;
+  }
+  const rx = c.prescriptions ?? [];
+  const bullets = (title: string, items?: string[]) => !!items?.length && (
+    <div>
+      <h4 className="text-xs font-semibold text-muted-foreground">{title}</h4>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+    </div>
+  );
+  return (
+    <section className="mt-6 rounded-2xl border border-[#cfe9b4] bg-accent/25 p-5">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 className="text-xs font-bold uppercase tracking-[.12em] text-forest">Doctor consultation</h3>
+        <span className="text-xs text-muted-foreground">
+          {c.created_at && new Date(c.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+          {c.duration ? ` · ${Math.max(1, Math.round(c.duration / 60))} min` : ''} · through the interpreter
+        </span>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed">{c.summary}</p>
+      {c.findings && <p className="mt-3 text-sm"><span className="font-semibold">Doctor&apos;s assessment: </span>{c.findings}</p>}
+      <div className="mt-4">
+        <h4 className="text-xs font-semibold text-muted-foreground">Prescription</h4>
+        {rx.length ? (
+          <div className="mt-1.5 overflow-x-auto rounded-xl border border-border bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-muted text-xs text-muted-foreground">
+                <tr>{['Medicine', 'Dose', 'How often', 'How long', 'Instructions'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rx.map((p, i) => (
+                  <tr key={i} className="border-t border-border">
+                    <td className="px-3 py-2 font-medium">{p.medicine}</td>
+                    <td className="px-3 py-2">{p.dose ?? '—'}</td>
+                    <td className="px-3 py-2">{p.frequency ?? '—'}</td>
+                    <td className="px-3 py-2">{p.duration ?? '—'}</td>
+                    <td className="px-3 py-2">{p.instructions ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="mt-1 text-sm text-muted-foreground">No medicines prescribed.</p>}
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        {bullets('Patient told', c.complaints)}
+        {bullets('Advice', c.advice)}
+        {bullets('Tests asked', c.tests)}
+        {c.follow_up && <div><h4 className="text-xs font-semibold text-muted-foreground">Follow-up</h4><p className="mt-1 text-sm">{c.follow_up}</p></div>}
+      </div>
+    </section>
   );
 }
 

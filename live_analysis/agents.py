@@ -71,6 +71,7 @@ class CallState:
     looked_up: tuple | None = None  # the (mobile, dob) last looked up
     unclear_now: bool = False  # note_unclear was called while answering the latest turn
     replied_in: str = ""  # the language Veda was last told to reply in
+    opened_in: str = "en"  # the language of the greeting (set in main before the call starts)
     digits: str = ""  # a mobile number the caller is giving in parts ("98853" ... "87136")
     digit_wait: asyncio.Task | None = None
 
@@ -199,8 +200,8 @@ class CoreAgent(Agent):
         # Every turn (handovers drop earlier notes); a switch needs a real sentence (main.on_transcript), so this cannot flip-flop.
         name = LANGUAGE_NAMES.get(s.language)
         if not s.replied_in:
-            s.replied_in = s.language  # the call's starting language: nothing to announce
-        elif name and s.language != s.replied_in:
+            s.replied_in = s.opened_in  # the language Veda greeted in; a first sentence in another language is a switch
+        if name and s.language != s.replied_in:
             s.replied_in = s.language
             # Into the instructions themselves: GPT-4.1 gives a note in the middle of the chat too little weight.
             await self.update_instructions(self._base_instructions + language_line(s.language))

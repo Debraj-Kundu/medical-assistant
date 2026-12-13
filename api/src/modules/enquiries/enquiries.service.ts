@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { ListQueryDto } from './dto';
 import { dictate } from './dictate';
+import { summariseConsultation } from './consultation';
 import { buildSubmission, EnquiryPayload } from './submission';
 import { ageOf } from '../insights/analytics';
 
@@ -171,4 +172,46 @@ export class EnquiriesService {
     if (enquiry.status === 'submitted') throw new ConflictException('a submitted enquiry can no longer be edited');
     return dictate(enquiry.category, FIELDS[enquiry.category] ?? [], body);
   }
+
+  /**
+   * The doctor ended an interpreter session held for this enquiry. Marks it pending at once (the screen goes back to the
+   * enquiry straight away), then writes the doctor's note in the background once the agent has saved the session.
+   */
+  async consult(id: string, body: Record<string, unknown>) {
+    await this.load(id);
+    const room = typeof body?.room_name === 'string' ? body.room_name : '';
+    if (!/^interp-[0-9a-f-]{36}$/.test(room)) throw new BadRequestException('room_name of an interpreter session is required');
+    const lang = (v: unknown) => (typeof v === 'string' && /^[a-z]{2}$/.test(v) ? v : null);
+    const doctor = lang(body.doctor_language) ?? 'en';
+    const patient = lang(body.patient_language) ?? 'hi';
+    const base = { room_name: room, doctor_language: doctor, patient_language: patient };
+    await this.setConsultation(id, { status: 'pending', ...base });
+    void this.writeConsultation(id, base);
+    return { status: 'pending' };
+  }
+
+  private async writeConsultation(id: string, base: { room_name: string; doctor_language: string; patient_language: string }) {
+    try {
+      // The agent saves the session (with its lines) a few seconds after the doctor leaves the room.
+      let call = null;
+      for (let i = 0; i < 30 && !call; i++) {
+        call = await this.prisma.call.findUnique({ where: { room_name: base.room_name }, include: { conversation: { orderBy: { seq: 'asc' } } } });
+        if (!call) await new Promise((r) => setTimeout(r, 2000));
+      }
+      if (!call) throw new Error('The session was not saved. Try the consultation again.');
+      if (!call.conversation.length) throw new Error('Nothing was said in the session.');
+      const note = await summariseConsultation(call.conversation, LANG_NAMES[base.doctor_language] ?? base.doctor_language, LANG_NAMES[base.patient_language] ?? base.patient_language);
+      await this.setConsultation(id, { status: 'done', ...base, call_id: call.id, duration: call.duration, ...note, created_at: new Date().toISOString() });
+    } catch (e) {
+      await this.setConsultation(id, { status: 'failed', ...base, error: (e as Error).message }).catch(() => undefined);
+    }
+  }
+
+  private setConsultation(id: string, value: Record<string, unknown>) {
+    return this.prisma.enquiry.update({ where: { id }, data: { consultation: value as Prisma.InputJsonValue } });
+  }
 }
+
+const LANG_NAMES: Record<string, string> = {
+  en: 'English', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam', mr: 'Marathi', gu: 'Gujarati', pa: 'Punjabi', od: 'Odia',
+};
