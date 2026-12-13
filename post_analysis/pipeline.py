@@ -54,8 +54,8 @@ async def analyse(lines: list[dict]) -> dict:
     transcript_en = "\n".join(f'{l["seq"]} | {speaker[l["role"]]} | {english.get(l["seq"], l["content"])}' for l in lines)
     # Weekday + ISO date in India time, so "next Monday" and OPD-day checks resolve correctly.
     now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
-    today = f"{now:%A}, {now.date().isoformat()}"
-    base = {"transcript_en": transcript_en, "today": today}
+    today = f"{now:%A}, {now.date().isoformat()}, time now {now:%H:%M} (India)"
+    base = {"transcript_en": transcript_en, "today": today, "opd_rules": prompts.OPD_RULES}
 
     first = await _run(
         ParallelAgent(name="analysis", sub_agents=[

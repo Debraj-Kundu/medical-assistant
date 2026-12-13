@@ -8,7 +8,7 @@ import TalkButton from '@/components/TalkButton';
 import { Empty, Icon, PageHeader, Pill, Wave } from '@/components/ui';
 
 const FIELDS: [string, string][] = [
-  ['full_name', 'Name'], ['mobile_number', 'Mobile'], ['date_of_birth', 'Date of birth'], ['age', 'Age'], ['gender', 'Gender'],
+  ['full_name', 'Name'], ['mobile_number', 'Mobile'], ['date_of_birth', 'Date of birth'], ['age', 'Age'], ['gender', 'Gender'], ['height_cm', 'Height (cm)'], ['weight_kg', 'Weight (kg)'],
   ['relationship', 'Calling for'], ['symptoms', 'Symptoms'], ['duration', 'Since'], ['department_or_doctor', 'Department / doctor'],
   ['preferred_date', 'Preferred date'], ['preferred_time', 'Preferred time'], ['branch_city', 'Branch city'],
 ];

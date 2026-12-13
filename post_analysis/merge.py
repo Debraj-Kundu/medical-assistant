@@ -1,7 +1,7 @@
 import re
 from schemas import CATEGORY_FIELDS, MEDICAL
 
-PATIENT_KEYS = ["full_name", "date_of_birth", "gender", "mobile_number", "is_self", "relationship"]
+PATIENT_KEYS = ["full_name", "date_of_birth", "gender", "height_cm", "weight_kg", "mobile_number", "is_self", "relationship"]
 
 
 def unique_categories(intents: list[dict]) -> list[str]:

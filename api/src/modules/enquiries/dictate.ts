@@ -3,7 +3,7 @@ import { todayIst } from '../../common/validation';
 
 const log = new Logger('Dictate');
 const WISPR_URL = 'https://platform-api.wisprflow.ai/api/v1/dash/api';
-const PATIENT_KEYS = ['full_name', 'date_of_birth', 'gender', 'mobile_number', 'is_self', 'relationship'];
+const PATIENT_KEYS = ['full_name', 'date_of_birth', 'gender', 'height_cm', 'weight_kg', 'mobile_number', 'is_self', 'relationship'];
 
 export type DictateResult = { transcript: string; engine: 'wispr' | 'openai'; patch: Record<string, unknown>; note: string | null };
 
@@ -61,7 +61,7 @@ async function toPatch(text: string, category: string, fields: string[], current
 Return JSON {"patch": {<key>: <new value>}, "note": <short English note or null>}.
 Only these keys: ${keys.join(', ')}. Include only fields the staff member asked to change.
 Formats: dates YYYY-MM-DD (resolve "next Monday" from today), times HH:MM 24-hour, mobile_number digits only,
-gender one of male/female/other/prefer_not_to_say, is_self true/false, tests_asked a list of strings.
+gender one of male/female/other/prefer_not_to_say, height_cm and weight_kg numbers (convert feet/pounds), is_self true/false, tests_asked a list of strings.
 If something is unclear, leave it out and say so in note.`,
         },
         { role: 'user', content: `Current values: ${JSON.stringify(current)}\n\nDictation: ${text}` },
